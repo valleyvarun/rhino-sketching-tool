@@ -88,6 +88,7 @@ namespace RhinoSketchingTool.DrawingTest
                     string at = look + "@" + scale.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     Icons("icons" + at, scale);
                     CommentPicture("icons-comment" + at, scale);
+                    CommentLabels("comment-labels" + at, scale);
                     Bar("toolbar" + at, scale, "Pen", "Select", "None", false, false);
                     Options("options-pen" + at, scale, "Draw", "Plane", new[] { "Object", "Plane", "Cursor", "View" }, new[] { "PickFace" }, new[] { "Color" }, new[] { "Snap" });
                     Colours("colours" + at, scale);
@@ -208,6 +209,164 @@ namespace RhinoSketchingTool.DrawingTest
                 add.Invoke(null, new object[] { context, new Wpf.Rect(3 * Cell + 27, Cell + 27, 22, 21) });
             }));
         }
+
+        // Comments' labels as the plug-in paints them (SketchController.LabelBitmap), over a
+        // viewport's grey: one line of words; several lines, cut to four and then whole with the
+        // pointer on it; files inside the label as chips, with words and without; and the label
+        // as it is while its words are typed. On Windows the box they are typed in is laid over
+        // that last one as it would sit there (CommentEditor.Build, the very controls the plug-in
+        // floats over the viewport, drawn here without a window): empty with its hint, and with
+        // more lines than it shows, which brings out its thin bar.
+        static void CommentLabels(string name, double scale)
+        {
+            Type controller = typeof(SketchController);
+            Type labelType = controller.GetNestedType("LabelPicture", BindingFlags.NonPublic) ?? throw new MissingMemberException("SketchController.LabelPicture");
+            MethodInfo paint = controller.GetMethod("LabelBitmap", Any) ?? throw new MissingMemberException("SketchController.LabelBitmap");
+            Func<object, string, Wpf.Rect> rect = (label, field) => (Wpf.Rect)labelType.GetField(field).GetValue(label);
+            double line = (double)controller.GetProperty("LabelLine", Any).GetValue(null);
+
+            var pair = new List<CommentFile>
+            {
+                new CommentFile { Id = "a", Name = "image.png", Kind = "png", Width = 225, Height = 63, Size = 4200 },
+                new CommentFile { Id = "b", Name = "image.png", Kind = "png", Width = 34, Height = 39, Size = 900 },
+            };
+            var photos = new List<CommentFile>
+            {
+                new CommentFile { Id = "c", Name = "WhatsApp Image 2026-12-04 at 10.15.22.jpeg", Kind = "jpg", Width = 960, Height = 1280, Size = 240000 },
+                new CommentFile { Id = "d", Name = "WhatsApp Image 2026-12-04 at 10.15.23.jpeg", Kind = "jpg", Width = 720, Height = 1280, Size = 180000 },
+            };
+            var mixed = new List<CommentFile>
+            {
+                new CommentFile { Id = "e", Name = "site-photo.jpg", Kind = "jpg", Width = 1280, Height = 853, Size = 240000 },
+                new CommentFile { Id = "f", Name = "brief.pdf", Size = 48213 },
+                new CommentFile { Id = "g", Name = "a very long file name that has to be cut short somewhere.docx", Size = 3 * 1024 * 1024 },
+                new CommentFile { Id = "h", Name = "notes.txt", Size = 512 },
+            };
+            const string Long = "The stair lands too close to the door.\nMove it 600 mm east and check the headroom under the beam, which looks tight in section B.\n\nThen tell me what it does to the lobby, and whether the landing still meets the code.";
+            string[] link = { "Layer", "Walls::Ground floor" };
+
+            var pictures = new List<Bitmap>();
+            // number, words, files, removable, link, being written, the writing box's height, whole, paperclip, room for a picture
+            Func<int, string, List<CommentFile>, bool, string[], bool, double, bool, bool, object> label = (number, words, files, removable, tag, written, writing, whole, clip) =>
+            {
+                object made = Activator.CreateInstance(labelType, true);
+                pictures.Add((Bitmap)paint.Invoke(null, new object[] { number, words, files, removable, tag, written, writing, whole, clip, 0.0, scale, made }));
+                Wpf.Rect pill = rect(made, "Pill"), chips = rect(made, "Chips");
+                var removes = (Wpf.Rect[])labelType.GetField("Removes").GetValue(made);
+                if (pill.Width > 3 + 19 + 6 + 260 + 10 + 22 + 0.01) throw new Exception("Label " + number + " is wider than a label gets: " + pill.Width);
+                if (files != null)
+                {
+                    if (chips.Width <= 0 || chips.Width > 260 || chips.X < pill.X || chips.Y < pill.Y || chips.X + chips.Width > pill.X + pill.Width || chips.Y + chips.Height > pill.Y + pill.Height)
+                        throw new Exception("Label " + number + ": the chips are not inside the label.");
+                    if (removes.Length != files.Count || removes.Any(box => (box.Width > 0) != removable) ||
+                        removes.Any(box => box.Width > 0 && (box.X < chips.X || box.X + box.Width > chips.X + chips.Width + 0.01 || box.Y < chips.Y || box.Y + box.Height > chips.Y + chips.Height + 0.01)))
+                        throw new Exception("Label " + number + ": the chips' x's are not set out.");
+                }
+                else if (chips.Width > 0 || removes.Length > 0) throw new Exception("Label " + number + " has chips and no files.");
+                return made;
+            };
+            Func<object, double> tall = made => rect(made, "Pill").Height;
+
+            object one = label(1, "Move this wall out by a metre", null, false, null, false, 0, false, false);
+            if (Math.Abs(tall(one) - 25) > 0.01) throw new Exception("One line of words should make a pill 25 tall, not " + tall(one));
+            // (Its fourth line is one left empty: the ellipsis goes after the third, and the empty line is not shown.)
+            object rest = label(2, Long, null, false, null, false, 0, false, false);
+            if (Math.Abs(tall(rest) - (25 + 2 * line)) > 0.01) throw new Exception("A long comment at rest should stop at its third line here, not make a label " + tall(rest) + " tall");
+            object four = label(2, Long.Replace("\n\n", "\n"), null, false, null, false, 0, false, false);
+            if (Math.Abs(tall(four) - (25 + 3 * line)) > 0.01) throw new Exception("A long comment at rest should show four lines, not a label " + tall(four) + " tall");
+            object whole = label(2, Long, null, false, link, false, 0, true, true);
+            if (tall(whole) < 25 + 5 * line - 0.01) throw new Exception("With the pointer on it a long comment should show all of its lines: " + tall(whole));
+            if (rect(whole, "AddImage").Width <= 0) throw new Exception("The paperclip is missing from a label the pointer is on.");
+            label(3, "hi", photos, false, null, false, 0, false, false);
+            label(4, "Use these for the entrance. The brief has the sizes.", mixed, true, link, false, 0, false, true);
+            object only = label(5, "", pair, false, null, false, 0, false, false);
+            if (Math.Abs(tall(only) - 25) > 0.01) throw new Exception("One row of chips and no words should keep the label 25 tall, not " + tall(only));
+            object typed = label(6, "", photos, true, null, true, 19, false, false);
+            int typedAt = pictures.Count - 1;
+#if !MAC
+            // The box itself, laid over the label where the plug-in floats it: its lower left
+            // corner 3 above the label's foot, at the start of the words.
+            Action<int, object, Bitmap, double> lay = (index, made, box, height) =>
+            {
+                using (box)
+                using (var graphics = System.Drawing.Graphics.FromImage(pictures[index]))
+                {
+                    Wpf.Rect pill = rect(made, "Pill");
+                    double left = (double)labelType.GetField("TextLeft").GetValue(made);
+                    graphics.DrawImage(box, new System.Drawing.Rectangle((int)Math.Round(left * scale), (int)Math.Round((pill.Y + pill.Height - 3 - height) * scale), box.Width, box.Height));
+                }
+            };
+            Bitmap empty = EditorPicture("", scale, out double emptyHeight, out int emptyLines);
+            if (emptyHeight != 19) throw new Exception("An empty box should be one line (19) tall, not " + emptyHeight);
+            lay(typedAt, typed, empty, emptyHeight);
+
+            Bitmap two = EditorPicture("Move the stair 600 mm east\nand check the headroom", scale, out double twoHeight, out int twoLines);
+            if (twoLines != 2 || twoHeight <= 19 || twoHeight >= 19 + 2 * 16) throw new Exception("Two lines typed should make a box two lines tall: " + twoLines + " lines, " + twoHeight);
+            object second = label(7, "", null, false, null, true, twoHeight, false, false);
+            lay(pictures.Count - 1, second, two, twoHeight);
+
+            Bitmap many = EditorPicture(Long + "\nAnd one more line after that.\nAnd another.", scale, out double manyHeight, out int manyLines);
+            if (manyLines <= 4 || manyHeight < 19 + 3 * 14 || manyHeight > 19 + 3 * 17) throw new Exception("More than four lines should make a box four lines tall: " + manyLines + " lines, " + manyHeight);
+            object scrolled = label(8, "", pair, true, null, true, manyHeight, false, false);
+            lay(pictures.Count - 1, scrolled, many, manyHeight);
+            Console.WriteLine(name + ": the box a comment is typed in is " + emptyHeight + " tall empty, " + twoHeight + " with " + twoLines + " lines, " + manyHeight + " with " + manyLines + ".");
+#endif
+            const int Gap = 8;
+            var sheet = new Bitmap(pictures.Max(picture => picture.Width) + 2 * Gap, pictures.Sum(picture => picture.Height) + Gap * (pictures.Count + 1), PixelFormat.Format32bppArgb);
+            using (var graphics = System.Drawing.Graphics.FromImage(sheet))
+            {
+                graphics.Clear(Theme.Dark ? System.Drawing.Color.FromArgb(58, 62, 70) : System.Drawing.Color.FromArgb(206, 210, 216));
+                int y = Gap;
+                foreach (Bitmap picture in pictures)
+                {
+                    graphics.DrawImage(picture, new System.Drawing.Rectangle(Gap, y, picture.Width, picture.Height));
+                    y += picture.Height + Gap;
+                    picture.Dispose();
+                }
+            }
+            Save(name, sheet);
+        }
+
+#if !MAC
+        // The box a comment is typed in on Windows, with some text in it: the controls
+        // CommentEditor.Build makes for its floating form, laid out at the size the box gives
+        // itself and drawn with no window. Says how tall the box made itself, and how many lines
+        // it counted.
+        static Bitmap EditorPicture(string text, double scale, out double height, out int lines)
+        {
+            if (Eto.Platform.Instance == null) new Eto.Forms.Application(Eto.Platforms.Wpf);
+            const double Width = 260, Row = 19, Clip = 20;
+            SketchController controller = Controller("Comment", "Plane");
+            MethodInfo clipIcon = typeof(SketchController).GetMethod("ClipIcon", Any);
+            Func<bool, Eto.Drawing.Image> clip = over => (Eto.Drawing.Image)clipIcon.Invoke(controller, new object[] { scale, over });
+            var editor = new CommentEditor();
+            Eto.Forms.Control content = editor.Build(text, Width, Row, Clip, clip(false), clip(true));
+            System.Windows.FrameworkElement element = Eto.Forms.WpfHelpers.ToNative(content, true);
+            MethodInfo fit = typeof(CommentEditor).GetMethod("Fit", Any), count = typeof(CommentEditor).GetMethod("Lines", Any);
+            // Laid out, the box counts its lines and says how tall it wants to be: twice, to see it settle.
+            for (int i = 0; i < 3; i++)
+            {
+                element.Measure(new Wpf.Size(Width, editor.BoxHeight));
+                element.Arrange(new Wpf.Rect(0, 0, Width, editor.BoxHeight));
+                element.UpdateLayout();
+                if (i < 2) fit.Invoke(editor, null);
+            }
+            height = editor.BoxHeight;
+            lines = (int)count.Invoke(editor, null);
+            element.Measure(new Wpf.Size(Width, height));
+            element.Arrange(new Wpf.Rect(0, 0, Width, height));
+            element.UpdateLayout();
+
+            var target = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(Width * scale), (int)Math.Ceiling(height * scale), 96 * scale, 96 * scale, Media.PixelFormats.Pbgra32);
+            target.Render(element);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(target));
+            var png = new MemoryStream();
+            encoder.Save(png);
+            png.Position = 0;
+            return new Bitmap(png); // the stream is left open: the bitmap may read from it for as long as it lives
+        }
+#endif
 
         // The toolbar itself, exactly as Toolbar.DrawForeground has it painted.
         static void Bar(string name, double scale, string active, string hover, string pressed, bool upright, bool collapsed)

@@ -44,8 +44,19 @@ transforms, clipping, fades, opacity, and where text is put.
 
 The option row is laid out by the test the way `Toolbar.OptionsFrame` does it in a wide
 viewport, since that method needs a Rhino view to ask; the painting of it is the
-plug-in's. The list of saved views and the comment labels need a Rhino document or
-display, and are not drawn here (a stand-in for a label is, in `pieces`).
+plug-in's. The list of saved views needs a Rhino document, and is not drawn here.
+
+**Comment labels** (`comment-labels`). A label is painted by `SketchController.LabelBitmap`,
+which needs nothing of Rhino, so labels are drawn here as the viewport shows them: one line
+of words, several lines (cut to four with an ellipsis, and whole as with the pointer on
+it), files inside the label as chips with and without words, and the label as it is while
+its words are typed. The test fails if the chips, or their x's, are not inside the label,
+or if the lines do not come out as counted. In the Windows program the box the words are
+typed in is laid over that last label where the plug-in floats it: the very controls
+`CommentEditor.Build` makes, laid out and drawn without a window. It checks that the box
+is one line tall when empty, two with two lines, and four lines tall (with its thin bar)
+with more. Being in no window, the box cannot be typed into here, and its paperclip comes
+out soft at 150 % and 200 %, where a window would tell Eto the display's scale.
 
 **Strokes.** On a Mac a stroke is painted with round points, "discs", because Rhino for
 Mac draws no sprites (see `mac/README.md`). The Mac program has the plug-in build strokes

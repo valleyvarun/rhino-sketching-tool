@@ -331,8 +331,8 @@ namespace RhinoSketchingTool
         public bool PointerDown(RhinoView view, ScreenPoint point, bool shift, bool ctrl, double pressure = -1)
         {
             if (!active || view == null) return false;
-            // The buttons on a comment's picture answer whatever the tool is.
-            if (CommentImageClick(view, point)) return true;
+            // The buttons on a comment's picture answer whatever the tool is (and, with the Comment tool, the x on a file's chip).
+            if (CommentFileClick(view, point)) return true;
             if (tool == SketchTool.Select || tool == SketchTool.Views) return false;
             EndDrag();
 

@@ -71,6 +71,32 @@ prompt takes (`Agent.ViewPictures`), which writes one picture under
 `%APPDATA%\Crayon\view-pictures` and removes it again. It makes no model requests. A
 failed check does not stop the ones after it. Results go to `bin/saved-views.log`, with
 the pictures beside it. Written on 2026-12-04 and not yet run.
+
+`comment_files_in_rhino.py` covers the files a comment carries
+(`rhino-plugin/Drawing/CommentFiles.cs`). It loads the staged build and is launched the
+same way:
+
+```powershell
+Start-Process 'C:\Program Files\Rhino 8\System\Rhino.exe' -WindowStyle Hidden -ArgumentList '/scheme=CrayonValidation /nosplash /notemplate /runscript="_-RunPythonScript C:\rhino-sketching-tool\tests\Native\comment_files_in_rhino.py _Enter _-Exit _Enter"'
+```
+
+It checks how a file is made ready (a picture no larger than 1280 pixels, any other file as
+it is, empty and over-5 MB files refused, eight to a comment), how files are kept on the
+comment's object and read back, that a comment with a file and no words is kept and that
+Esc drops files given while typing, adding and taking off, a copy of the comment, a
+picture from before comments carried files (still read, and moved to the new keys on a
+change), and that names and ids read from a document cannot put a file outside the folder
+it is written to. For the agent it checks that a comment's entry in the prompt's context
+has its number, words, point, what it is on, the view it was made in and its files
+together, that sending (`Agent.CommentFiles`) writes each file under
+`%APPDATA%\Crayon\comment-files` (removed again) and says in the entry what it is attached
+as, and that six pictures go with a prompt and the rest are said to be left out. The
+box a comment is typed in (its paperclip, its growing to four lines and scrolling), and
+clicks on the chips, are not covered: a script cannot type or click for the user. How the
+labels and that box look is drawn outside Rhino by `mac/tests/Drawing` (`comment-labels`).
+It makes no model requests. Results go to
+`bin/comment-files.log`, with a picture of the viewport (`comment-files-viewport.png`)
+beside it. Written on 2026-12-04 and not yet run.
 # RhinoMCP integration
 
 Run `mcp_in_rhino.py` in a **new, blank** Rhino process with `/scheme=CrayonValidation

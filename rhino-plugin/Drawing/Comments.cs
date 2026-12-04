@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using Rhino;
 using Rhino.Display;
 using Rhino.DocObjects;
@@ -17,7 +18,7 @@ using Wpf = System.Windows;
 
 namespace RhinoSketchingTool
 {
-    /// <summary>A comment pinned in the model: a number and a line of text at a point.</summary>
+    /// <summary>A comment pinned in the model: a number and some words at a point.</summary>
     internal sealed class Comment
     {
         public Guid Id;          // its Rhino object: empty for one that is still being written
@@ -28,17 +29,34 @@ namespace RhinoSketchingTool
         public Guid Sketch;      // the sketch it was put on, if any
         public Guid Object;      // or the object
         public bool Visible = true; // false while its layer is turned off
-        public string Image = "";   // its picture, if it has one: the picture's id (see CommentImages.cs),
-        public int ImageWidth, ImageHeight; // and its size in pixels
-        public byte[] NewImage;     // a picture given while the text is being typed: not in the document yet
+        public List<CommentFile> Files = new List<CommentFile>(); // what it carries: pictures and other files (see CommentFiles.cs)
+
+        /// <summary>Its one picture, when that is all it carries: it shows as a thumbnail. Anything else shows as chips.</summary>
+        public CommentFile Picture => Files.Count == 1 && Files[0].IsPicture ? Files[0] : null;
+    }
+
+    /// <summary>A file a comment carries: a picture, or a file of any other kind.</summary>
+    internal sealed class CommentFile
+    {
+        public string Id = "";    // its own, new for every file put on a comment
+        public string Name = "";  // as it shows, and as the agent is given it: "image.png", "brief.pdf"
+        public string Kind = "";  // "png" or "jpg" for a picture, which is how it is kept; empty for any other file
+        public int Width, Height; // a picture's size in pixels
+        public long Size;         // in bytes, as kept
+        public byte[] New;        // a file given while the comment's text is being typed: not in the document yet
+
+        public bool IsPicture => Kind.Length > 0 && Width > 0 && Height > 0;
     }
 
     /// <summary>
     /// The Comment tool (the design calls it Marks). Click anywhere to pin a comment,
-    /// then type: Return keeps it, Esc or leaving it empty removes it. Clicking a comment
-    /// that is already there opens it to be changed. The eraser removes comments too.
-    /// A comment can carry a picture, shown as a thumbnail above its label: see
-    /// CommentImages.cs.
+    /// then type: Return keeps it (Shift + Return starts a new line), Esc or leaving it
+    /// empty removes it. Clicking a comment that is already there opens it to be changed.
+    /// The eraser removes comments too. A label shows up to four lines of its words, and
+    /// all of them while the pointer is on it.
+    /// A comment can carry files, put on with the paperclip: a single picture shows as a
+    /// thumbnail above its label (CommentImages.cs), anything more as chips inside the
+    /// label, above its words (CommentFiles.cs).
     ///
     /// Where a click lands, in this order: on a sketch line within 14 pixels of the
     /// pointer (the pin snaps onto the line), on the surface under the pointer, on the
@@ -63,10 +81,20 @@ namespace RhinoSketchingTool
 
         const double CommentSnap = 14; // pixels: a sketch line this near the pointer takes the comment
 
-        // The label: a white pill above the point, with the number in a violet disc.
+        // The label: a white card above the point, with the number in a violet disc. With one
+        // line of words it is a pill; more lines, or files, make it taller.
         // (design/prototype: .mlabel, .mnum, .mlink, .cmt-ghost, .snapchip)
-        const double PillHeight = 25, DiscSize = 19, PillGap = 6, PillEnd = 10, WritingWidth = 170, MaxTextWidth = 260;
-        const double LabelLift = 10;  // from the pill down to the point it marks
+        const double PillHeight = 25, DiscSize = 19, PillGap = 6, PillEnd = 10, WritingWidth = 240, MaxTextWidth = 260;
+        const double LabelTextSize = 11.5;
+        const int RestLines = 4;      // the lines of its words a label shows,
+        const int MostLines = 60;     // and with the pointer on it: all of them, within reason
+        const double WritingRow = PillHeight - 6; // how tall the box a comment is typed in is, with one line in it
+        const double LabelLift = 10;  // from the label down to the point it marks
+#if MAC
+        const double WritingClip = 0;  // a Mac's dialog has its own button for files
+#else
+        const double WritingClip = 20; // the paperclip at the head of the box a comment is typed in
+#endif
         const double TagHeight = 19, TagGap = 5;
         const double PictureMargin = 8;
         static readonly Media.Color TagDark = Picture.Rgb(0x16, 0x17, 0x1b), ChipDark = Picture.Rgb(0x11, 0x11, 0x11), White = Picture.Rgb(255, 255, 255);
@@ -97,9 +125,13 @@ namespace RhinoSketchingTool
         {
             public DisplayBitmap Bitmap;
             public double AnchorX, AnchorY; // the marked point
-            public Wpf.Rect Pill;
-            public double TextLeft;
-            public Wpf.Rect AddImage; // the picture button at the end of the pill: no width unless it is there
+            public Wpf.Rect Pill;     // the card: a pill while it holds one line
+            public double TextLeft;   // where its words begin, and the box they are typed in
+            public Wpf.Rect AddImage; // the paperclip at the end of the card: no width unless it is there
+            // The files it shows as chips (CommentFiles.cs): no width when there are none. And
+            // each chip's x, which has no width unless the chips have them.
+            public Wpf.Rect Chips;
+            public Wpf.Rect[] Removes = new Wpf.Rect[0];
         }
 
         readonly Dictionary<uint, Scene> scenes = new Dictionary<uint, Scene>(); // by RhinoDoc.RuntimeSerialNumber
@@ -112,6 +144,8 @@ namespace RhinoSketchingTool
         Comment writing;         // the comment whose text is being typed,
         RhinoView writingView;   // in this view,
         CommentEditor editor;    // in this box
+        Guid lastWritten;        // the comment whose box closed last with its text kept,
+        int lastWrittenAt;       // and when (Environment.TickCount)
 #if !MAC
         ScreenPoint editorAt;    // where the in-place box was last put, in the view's pixels
 #endif
@@ -198,16 +232,8 @@ namespace RhinoSketchingTool
                     if (on[0] == "sketch") comment.Sketch = id;
                     else comment.Object = id;
                 }
-                // Which picture it has and how big: the picture itself is only read when it is shown.
-                string[] image = (attributes.GetUserString(CommentImageKey) ?? "").Split(';');
-                if (image.Length >= 3 && image[0].Length > 0 &&
-                    int.TryParse(image[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int imageWidth) && imageWidth > 0 &&
-                    int.TryParse(image[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int imageHeight) && imageHeight > 0)
-                {
-                    comment.Image = image[0];
-                    comment.ImageWidth = imageWidth;
-                    comment.ImageHeight = imageHeight;
-                }
+                // What it carries, by name and size: a file itself is only read when it is shown or sent.
+                comment.Files = ReadFiles(attributes);
                 comments.Add(comment);
             }
             comments.Sort((a, b) => a.Number.CompareTo(b.Number));
@@ -348,11 +374,11 @@ namespace RhinoSketchingTool
             Comment existing = LabelAt(view, point);
             if (existing != null)
             {
-                // The picture button at the end of the label chooses a picture for the comment;
+                // The paperclip at the end of the label chooses files for the comment;
                 // anywhere else on the label opens its text.
                 if (PlaceLabel(view.ActiveViewport, view.Document, existing, Toolbar.Scale(view), out LabelPlace place) &&
                     place.AddImage.Width > 0 && place.AddImage.Contains(point))
-                    PickCommentImage(view, existing);
+                    PickCommentFiles(view, existing);
                 else
                     Write(view, existing);
                 return;
@@ -389,7 +415,7 @@ namespace RhinoSketchingTool
             RhinoDoc.ActiveDoc?.Views.Redraw();
         }
 
-        // The comment whose label is under a point of the view.
+        // The comment whose label is under a point of the view: its card, or the picture it carries above that.
         Comment LabelAt(RhinoView view, ScreenPoint point)
         {
             if (view?.Document == null) return null;
@@ -400,7 +426,8 @@ namespace RhinoSketchingTool
             {
                 Comment comment = comments[i];
                 if (!comment.Visible) continue;
-                if (LabelBox(view.ActiveViewport, doc, comment, scale, out System.Drawing.RectangleF pill, out _, out _) && pill.Contains(point)) return comment;
+                if (PlaceLabel(view.ActiveViewport, doc, comment, scale, out LabelPlace place) &&
+                    (place.Pill.Contains(point) || place.FilesBox.Contains(point))) return comment;
             }
             return null;
         }
@@ -416,8 +443,9 @@ namespace RhinoSketchingTool
             return there;
         }
 
-        // The same, with the comment's picture and its buttons if it has one, and the picture
-        // button at the end of the label while the pointer is on it with the Comment tool.
+        // The same, with what the comment carries (its one picture and that picture's buttons,
+        // or the chips inside the label), and the paperclip at the end of the label while the
+        // pointer is on it with the Comment tool.
         bool PlaceLabel(RhinoViewport viewport, RhinoDoc doc, Comment comment, double scale, out LabelPlace place)
         {
             place = default(LabelPlace);
@@ -429,19 +457,27 @@ namespace RhinoSketchingTool
             bool pointedAt = !beingWritten && comment.Id != Guid.Empty && comment.Id == overComment;
             string[] link = pointedAt ? LinkOf(doc, comment) : null;
             bool addImage = pointedAt && active && tool == SketchTool.Comment;
+            double writingHeight = beingWritten ? WritingHeight : 0;
 
-            // The picture goes between the pill and the tag that says what the comment is on.
-            bool hasImage = comment.Image.Length > 0 && comment.ImageWidth > 0 && comment.ImageHeight > 0;
+            // Its one picture goes above the label, as a thumbnail, under the tag that says what
+            // the comment is on. Anything else it carries goes inside the label, as chips, each
+            // with an x to take its file off while the Comment tool is in use.
+            CommentFile picture = comment.Picture;
+            bool hasImage = picture != null;
+            List<CommentFile> chips = !hasImage && comment.Files.Count > 0 ? comment.Files : null;
+            bool removable = chips != null && active && tool == SketchTool.Comment;
             double imageWidth = 0, imageHeight = 0, room = 0;
             if (hasImage)
             {
-                // What there is between the pill and the top of the viewport, for a picture made larger.
-                double above = screen.Value.Y / scale - LabelLift - PillHeight - ImageGap - 2 * ImagePad - 6;
-                ImageSize(comment, enlarged.Contains(comment.Id), size.Width / scale - 16, above, out imageWidth, out imageHeight);
+                // What there is between the label and the top of the viewport, for a picture made larger.
+                double card = CardHeight(comment.Text, beingWritten, writingHeight, pointedAt);
+                double above = screen.Value.Y / scale - LabelLift - card - ImageGap - 2 * ImagePad - 6;
+                ImageSize(picture, enlarged.Contains(comment.Id), size.Width / scale - 16, above, out imageWidth, out imageHeight);
                 room = imageHeight + 2 * ImagePad + ImageGap;
             }
 
-            LabelPicture label = LabelFor(comment, link, beingWritten, scale, addImage, room);
+            // (With the pointer on it, a label shows all of its words.)
+            LabelPicture label = LabelFor(comment, link, beingWritten, scale, addImage, room, chips, removable, pointedAt, writingHeight);
             double left = Math.Round(screen.Value.X - label.AnchorX * scale), top = Math.Round(screen.Value.Y - label.AnchorY * scale);
             place.Label = label;
             place.Corner = new ScreenPoint((int)left, (int)top);
@@ -449,8 +485,21 @@ namespace RhinoSketchingTool
             if (label.AddImage.Width > 0)
                 place.AddImage = new System.Drawing.RectangleF((float)(left + label.AddImage.X * scale), (float)(top + label.AddImage.Y * scale), (float)(label.AddImage.Width * scale), (float)(label.AddImage.Height * scale));
             if (hasImage) PlaceImage(ref place, imageWidth, imageHeight, screen.Value.X, size.Width, scale);
+            else if (label.Chips.Width > 0)
+            {
+                place.HasChips = true;
+                place.FilesBox = new System.Drawing.Rectangle((int)Math.Round(left + label.Chips.X * scale), (int)Math.Round(top + label.Chips.Y * scale),
+                    (int)Math.Ceiling(label.Chips.Width * scale), (int)Math.Ceiling(label.Chips.Height * scale));
+            }
             return true;
         }
+
+        // How tall the box a comment is being typed in is: on Windows it grows with the lines typed.
+#if MAC
+        double WritingHeight => WritingRow; // typed in a dialog: the label keeps a line's room
+#else
+        double WritingHeight => editor != null && editor.IsOpen ? editor.BoxHeight : WritingRow;
+#endif
 
         // ------------------------------------------------------------ writing
 
@@ -462,12 +511,14 @@ namespace RhinoSketchingTool
             aim = null;
             overComment = Guid.Empty;
             if (editor == null) editor = new CommentEditor { Finished = FinishWriting };
-#if !MAC
-            editor.PasteImage = PasteCommentImage; // Ctrl + V with a picture on the clipboard
-#endif
 #if MAC
+            editor.Attach = AttachWhileWriting;             // the dialog's Attach button
+            editor.Attached = () => FilesInWords(writing);  // what the comment carries, for the dialog to say
             editor.Open(view.Document, comment.Text);
 #else
+            editor.PasteImage = PasteCommentFiles; // Ctrl + V with a picture, or copied files, on the clipboard
+            editor.Attach = AttachWhileWriting;    // the paperclip at the head of the box
+            editor.Resized = () => writingView?.Redraw(); // the label under the box grows with it
             PlaceEditor(true);
 #endif
             if (!editor.IsOpen)
@@ -480,7 +531,8 @@ namespace RhinoSketchingTool
         }
 
 #if !MAC
-        // Put the box over the label's text, which moves when the view does.
+        // Put the box over the label's words, which move when the view does. The box is held
+        // by its lower left corner: as lines are typed it grows upwards, as the label does.
         void PlaceEditor(bool open)
         {
             if (writing == null || writingView?.Document == null) return;
@@ -490,19 +542,20 @@ namespace RhinoSketchingTool
                 if (!open) editor.Commit(); // its point has gone out of sight
                 return;
             }
-            var at = new ScreenPoint(corner.X + (int)Math.Round(label.TextLeft * scale), (int)Math.Round(pill.Y + 3 * scale));
+            var at = new ScreenPoint(corner.X + (int)Math.Round(label.TextLeft * scale), (int)Math.Round(pill.Bottom - 3 * scale));
             if (!open && at == editorAt) return;
             editorAt = at;
             ScreenPoint onScreen = writingView.ClientToScreen(at);
-            if (open) editor.Open(onScreen, scale, WritingWidth, PillHeight - 6, writing.Text);
+            // The box begins with the paperclip, then the words.
+            if (open) editor.Open(onScreen, scale, WritingClip + WritingWidth, WritingRow, writing.Text, WritingClip, ClipIcon(scale, false), ClipIcon(scale, true));
             else editor.MoveTo(onScreen, scale);
         }
 #endif
 
         /// <summary>
         /// The text box has closed. Null means Esc: a new comment is dropped, an old one
-        /// stays as it was. Text is kept; no text removes the comment, unless it has a
-        /// picture, which is a comment in itself.
+        /// stays as it was (files given while typing are dropped with it). Text is kept; no
+        /// text removes the comment, unless it carries a file, which is a comment in itself.
         /// </summary>
         internal void FinishWriting(string text)
         {
@@ -515,35 +568,40 @@ namespace RhinoSketchingTool
             if (doc != null)
             {
                 text = text?.Trim();
-                bool newImage = comment.NewImage != null; // pasted while the text was being typed
+                bool newFiles = comment.Files.Exists(file => file.New != null); // given while the text was being typed
+                Guid kept = text != null ? comment.Id : Guid.Empty; // the comment as it is in the document afterwards
                 if (comment.Id == Guid.Empty)
                 {
-                    if (!string.IsNullOrEmpty(text) || (text != null && newImage)) AddComment(doc, view, comment, text);
+                    if (!string.IsNullOrEmpty(text) || (text != null && newFiles)) kept = AddComment(doc, view, comment, text);
                 }
-                else if (text != null && (text != comment.Text || newImage))
+                else if (text != null && (text != comment.Text || newFiles))
                 {
                     uint record = doc.BeginUndoRecord("Comment");
                     RhinoObject obj = doc.Objects.FindId(comment.Id);
-                    if (obj != null && text.Length == 0 && comment.Image.Length == 0)
+                    if (obj != null && text.Length == 0 && comment.Files.Count == 0)
                     {
                         doc.Objects.Delete(obj, true, true);
+                        kept = Guid.Empty;
                     }
                     else if (obj != null)
                     {
                         ObjectAttributes attributes = obj.Attributes.Duplicate();
                         attributes.SetUserString(CommentTextKey, text);
-                        if (newImage) WriteImage(attributes, comment.Image, comment.ImageWidth, comment.ImageHeight, comment.NewImage);
+                        if (newFiles) WriteFiles(attributes, comment.Files);
                         doc.Objects.ModifyAttributes(obj, attributes, true);
                     }
                     doc.EndUndoRecord(record);
                 }
+                lastWritten = kept;
+                lastWrittenAt = System.Environment.TickCount;
                 SceneStale();
                 doc.Views.Redraw();
             }
             RhinoApp.SetFocusToMainWindow();
         }
 
-        void AddComment(RhinoDoc doc, RhinoView view, Comment comment, string text)
+        // Its object's id: empty if Rhino would not add it.
+        Guid AddComment(RhinoDoc doc, RhinoView view, Comment comment, string text)
         {
             // Its group's layer: a sublayer of "Comments", made here if it is not there yet.
             int layer = AnnotationGroups.LayerForNew(doc, true, out int group);
@@ -557,7 +615,7 @@ namespace RhinoSketchingTool
             attributes.SetUserString(CommentNormalKey, Number(comment.Normal.X) + "," + Number(comment.Normal.Y) + "," + Number(comment.Normal.Z));
             if (comment.Sketch != Guid.Empty) attributes.SetUserString(CommentOnKey, "sketch " + comment.Sketch);
             else if (comment.Object != Guid.Empty) attributes.SetUserString(CommentOnKey, "object " + comment.Object);
-            if (comment.NewImage != null) WriteImage(attributes, comment.Image, comment.ImageWidth, comment.ImageHeight, comment.NewImage);
+            if (comment.Files.Count > 0) WriteFiles(attributes, comment.Files);
             RhinoViewport viewport = view.ActiveViewport;
             Point3d camera = viewport.CameraLocation, target = viewport.CameraTarget;
             attributes.SetUserString(CommentViewKey, string.Join(";", viewport.Name,
@@ -565,8 +623,9 @@ namespace RhinoSketchingTool
                 Number(target.X) + "," + Number(target.Y) + "," + Number(target.Z)));
 
             uint record = doc.BeginUndoRecord("Comment");
-            doc.Objects.AddPoint(comment.Point, attributes);
+            Guid id = doc.Objects.AddPoint(comment.Point, attributes);
             doc.EndUndoRecord(record);
+            return id;
         }
 
         // The eraser passes over a view: comments whose label or point it touches go.
@@ -669,63 +728,210 @@ namespace RhinoSketchingTool
         }
 
         // A comment's label. With a link, the dark tag above it says what the comment is
-        // on. While it is being written, the text is left out: the text box sits there.
-        // addImage puts the picture button at the end of the pill; imageRoom is the height
-        // left clear above the pill for the comment's picture, which is painted separately.
-        LabelPicture LabelFor(Comment comment, string[] link, bool beingWritten, double scale, bool addImage = false, double imageRoom = 0)
+        // on. While it is being written, the words are left out: the text box sits there,
+        // writingHeight tall. chips are the files shown inside the label, above the words
+        // (removable: each with an x); whole shows every line of the words, not only the
+        // first few. addImage puts the paperclip at the end of the label; imageRoom is the
+        // height left clear above it for the comment's one picture, which is painted separately.
+        LabelPicture LabelFor(Comment comment, string[] link, bool beingWritten, double scale, bool addImage = false, double imageRoom = 0,
+            List<CommentFile> chips = null, bool removable = false, bool whole = false, double writingHeight = 0)
         {
-            string key = string.Join("\n", comment.Number, beingWritten ? "" : comment.Text, link == null ? "" : link[0] + " " + link[1], beingWritten, scale, Theme.Dark, addImage, imageRoom);
-            return Cached(key, () =>
+            const char next = '\u001f'; // between the parts of the key: nothing a comment's words have in them
+            var key = new StringBuilder();
+            key.Append(comment.Number).Append(next).Append(beingWritten ? "" : comment.Text).Append(next)
+               .Append(link == null ? "" : link[0] + " " + link[1]).Append(next)
+               .Append(beingWritten).Append(writingHeight.ToString("R", CultureInfo.InvariantCulture)).Append(next)
+               .Append(scale.ToString("R", CultureInfo.InvariantCulture)).Append(Theme.Dark).Append(addImage).Append(whole).Append(removable).Append(next)
+               .Append(imageRoom.ToString("R", CultureInfo.InvariantCulture));
+            if (chips != null)
+                foreach (CommentFile file in chips)
+                    key.Append(next).Append(file.Id).Append('|').Append(file.Name).Append('|').Append(file.Width).Append('x').Append(file.Height).Append('|').Append(file.Size);
+            int number = comment.Number;
+            string words = comment.Text;
+            return Cached(key.ToString(), () =>
             {
-                string shown = comment.Text.Length > 0 ? comment.Text : "Comment";
-                Media.FormattedText text = Picture.Text(shown, 11.5, Wpf.FontWeights.SemiBold, Picture.Ink, MaxTextWidth);
-                Media.FormattedText number = Picture.Text(comment.Number.ToString(CultureInfo.InvariantCulture), 10.5, Wpf.FontWeights.Bold, White);
-                double textWidth = beingWritten ? WritingWidth : Math.Ceiling(text.WidthIncludingTrailingWhitespace);
-                // The picture button lengthens the pill to the right only: the words stay where they were.
-                double plainWidth = 3 + DiscSize + PillGap + textWidth + PillEnd;
-                double pillWidth = plainWidth + (addImage ? AddImageRoom : 0);
+                var label = new LabelPicture();
+                using (System.Drawing.Bitmap bitmap = LabelBitmap(number, words, chips, removable, link, beingWritten, writingHeight, whole, addImage, imageRoom, scale, label))
+                    label.Bitmap = new DisplayBitmap(bitmap);
+                return label;
+            });
+        }
 
-                Media.FormattedText kind = null, name = null;
-                double tagWidth = 0;
+        // The painting of a label, which needs nothing of Rhino: its picture, and, put into
+        // "label", where things are in it.
+        static System.Drawing.Bitmap LabelBitmap(int number, string words, List<CommentFile> files, bool removable, string[] link,
+            bool beingWritten, double writingHeight, bool whole, bool addImage, double imageRoom, double scale, LabelPicture label)
+        {
+            words = words ?? "";
+            Media.FormattedText digits = Picture.Text(number.ToString(CultureInfo.InvariantCulture), 10.5, Wpf.FontWeights.Bold, White);
+            ChipSet chips = files != null && files.Count > 0 ? ChipSet.Of(files, removable) : null;
+
+            // The words, line by line. None while they are being typed, and none for a comment
+            // that is only its files.
+            string shown = words.Length > 0 || chips != null ? words : "Comment";
+            string[] lines = beingWritten || shown.Length == 0 ? new string[0] : LinesOf(shown, whole ? MostLines : RestLines);
+            var texts = new Media.FormattedText[lines.Length];
+            double wordsWidth = 0;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Length == 0) continue; // a line left empty
+                texts[i] = Picture.Text(lines[i], LabelTextSize, Wpf.FontWeights.SemiBold, Picture.Ink, MaxTextWidth);
+                wordsWidth = Math.Max(wordsWidth, Math.Ceiling(texts[i].WidthIncludingTrailingWhitespace));
+            }
+            double lineHeight = LabelLine, pad = (PillHeight - lineHeight) / 2;
+
+            // Down the card: the chips, then the words or the box they are typed in. One line of
+            // words and no chips make it PillHeight tall.
+            double contentWidth = Math.Max(beingWritten ? WritingClip + WritingWidth : wordsWidth, chips != null ? chips.Width : 0);
+            double down = 0, chipsTop = 0, wordsTop = 0;
+            if (chips != null)
+            {
+                chipsTop = ChipInset;
+                down = chipsTop + chips.Height;
+            }
+            if (beingWritten) down += (chips != null ? 2 : 3) + writingHeight + 3;
+            else if (lines.Length > 0)
+            {
+                wordsTop = down + (chips != null ? 1 : pad);
+                down = wordsTop + lines.Length * lineHeight + pad;
+            }
+            else down += ChipInset;
+            double cardHeight = Math.Max(PillHeight, down);
+
+            // The paperclip lengthens the card to the right only: the words stay where they were.
+            double plainWidth = 3 + DiscSize + PillGap + contentWidth + PillEnd;
+            double pillWidth = plainWidth + (addImage ? AddImageRoom : 0);
+
+            Media.FormattedText kind = null, name = null;
+            double tagWidth = 0;
+            if (link != null)
+            {
+                kind = Picture.Text(link[0], 10.5, Wpf.FontWeights.Medium, White);
+                name = Picture.Text(link[1], 10.5, Wpf.FontWeights.SemiBold, White, 220);
+                tagWidth = 7 + kind.WidthIncludingTrailingWhitespace + 5 + name.WidthIncludingTrailingWhitespace + 8;
+            }
+            double above = (link != null ? TagHeight + TagGap : 0) + imageRoom;
+            double width = Math.Ceiling(Math.Max(plainWidth + 2 * (pillWidth - plainWidth), tagWidth)) + 2 * PictureMargin;
+            double pillTop = PictureMargin + above, pillLeft = (width - plainWidth) / 2;
+            double height = pillTop + cardHeight + LabelLift + 5 + PictureMargin;
+            var pill = new Wpf.Rect(pillLeft, pillTop, pillWidth, cardHeight);
+            var anchor = new Wpf.Point(width / 2, pillTop + cardHeight + LabelLift);
+            double contentLeft = pillLeft + 3 + DiscSize + PillGap;
+            var add = addImage ? new Wpf.Rect(pill.Right - PillEnd - AddImageRoom + 4, pillTop + 2, AddImageRoom, PillHeight - 4) : new Wpf.Rect(0, 0, 0, 0);
+
+            label.AnchorX = anchor.X;
+            label.AnchorY = anchor.Y;
+            label.Pill = pill;
+            label.TextLeft = contentLeft;
+            label.AddImage = add;
+            label.Chips = chips != null ? new Wpf.Rect(contentLeft, pillTop + chipsTop, chips.Width, chips.Height) : new Wpf.Rect(0, 0, 0, 0);
+            label.Removes = chips != null ? chips.RemovesAt(contentLeft, pillTop + chipsTop) : new Wpf.Rect[0];
+
+            return Picture.Render(width, height, scale, context =>
+            {
+                // The point itself, then the card above it.
+                context.DrawEllipse(Picture.Fill(White), null, anchor, 4.5, 4.5);
+                context.DrawEllipse(Picture.Fill(Picture.Accent), null, anchor, 3, 3);
+                Picture.Card(context, pill, PillHeight / 2);
+                var disc = new Wpf.Point(pillLeft + 3 + DiscSize / 2, pillTop + PillHeight / 2);
+                context.DrawEllipse(Picture.Fill(Picture.Accent), null, disc, DiscSize / 2, DiscSize / 2);
+                context.DrawText(digits, new Wpf.Point(disc.X - digits.Width / 2, disc.Y - digits.Height / 2));
+                if (chips != null) chips.Paint(context, contentLeft, pillTop + chipsTop);
+                for (int i = 0; i < texts.Length; i++)
+                    if (texts[i] != null) context.DrawText(texts[i], new Wpf.Point(contentLeft, pillTop + wordsTop + i * lineHeight));
+                if (addImage) PaintAddImage(context, add);
+
                 if (link != null)
                 {
-                    kind = Picture.Text(link[0], 10.5, Wpf.FontWeights.Medium, White);
-                    name = Picture.Text(link[1], 10.5, Wpf.FontWeights.SemiBold, White, 220);
-                    tagWidth = 7 + kind.WidthIncludingTrailingWhitespace + 5 + name.WidthIncludingTrailingWhitespace + 8;
+                    var tag = new Wpf.Rect((width - tagWidth) / 2, PictureMargin, tagWidth, TagHeight);
+                    context.DrawRoundedRectangle(Picture.Fill(TagDark), null, tag, 8, 8);
+                    context.PushOpacity(0.55);
+                    context.DrawText(kind, new Wpf.Point(tag.X + 7, tag.Y + (TagHeight - kind.Height) / 2));
+                    context.Pop();
+                    context.DrawText(name, new Wpf.Point(tag.X + 7 + kind.WidthIncludingTrailingWhitespace + 5, tag.Y + (TagHeight - name.Height) / 2));
                 }
-                double above = (link != null ? TagHeight + TagGap : 0) + imageRoom;
-                double width = Math.Ceiling(Math.Max(plainWidth + 2 * (pillWidth - plainWidth), tagWidth)) + 2 * PictureMargin;
-                double pillTop = PictureMargin + above, pillLeft = (width - plainWidth) / 2;
-                double height = pillTop + PillHeight + LabelLift + 5 + PictureMargin;
-                var pill = new Wpf.Rect(pillLeft, pillTop, pillWidth, PillHeight);
-                var anchor = new Wpf.Point(width / 2, pillTop + PillHeight + LabelLift);
-                var add = addImage ? new Wpf.Rect(pill.Right - PillEnd - AddImageRoom + 4, pillTop + 2, AddImageRoom, PillHeight - 4) : new Wpf.Rect(0, 0, 0, 0);
-
-                System.Drawing.Bitmap bitmap = Picture.Render(width, height, scale, context =>
-                {
-                    // The point itself, then the pill above it.
-                    context.DrawEllipse(Picture.Fill(White), null, anchor, 4.5, 4.5);
-                    context.DrawEllipse(Picture.Fill(Picture.Accent), null, anchor, 3, 3);
-                    Picture.Card(context, pill, PillHeight / 2);
-                    var disc = new Wpf.Point(pillLeft + 3 + DiscSize / 2, pillTop + PillHeight / 2);
-                    context.DrawEllipse(Picture.Fill(Picture.Accent), null, disc, DiscSize / 2, DiscSize / 2);
-                    context.DrawText(number, new Wpf.Point(disc.X - number.Width / 2, disc.Y - number.Height / 2));
-                    if (!beingWritten) context.DrawText(text, new Wpf.Point(pillLeft + 3 + DiscSize + PillGap, pillTop + (PillHeight - text.Height) / 2));
-                    if (addImage) PaintAddImage(context, add);
-
-                    if (link != null)
-                    {
-                        var tag = new Wpf.Rect((width - tagWidth) / 2, PictureMargin, tagWidth, TagHeight);
-                        context.DrawRoundedRectangle(Picture.Fill(TagDark), null, tag, 8, 8);
-                        context.PushOpacity(0.55);
-                        context.DrawText(kind, new Wpf.Point(tag.X + 7, tag.Y + (TagHeight - kind.Height) / 2));
-                        context.Pop();
-                        context.DrawText(name, new Wpf.Point(tag.X + 7 + kind.WidthIncludingTrailingWhitespace + 5, tag.Y + (TagHeight - name.Height) / 2));
-                    }
-                });
-                using (bitmap)
-                    return new LabelPicture { Bitmap = new DisplayBitmap(bitmap), AnchorX = anchor.X, AnchorY = anchor.Y, Pill = pill, TextLeft = pillLeft + 3 + DiscSize + PillGap, AddImage = add };
             });
+        }
+
+        static double labelLine;
+
+        // How tall a line of a label's words is.
+        static double LabelLine => labelLine > 0 ? labelLine : (labelLine = Picture.Text("Ag", LabelTextSize, Wpf.FontWeights.SemiBold, Picture.Ink).Height);
+
+        // How tall a label's card is when it holds words and no chips: what a picture above it has to clear.
+        static double CardHeight(string words, bool beingWritten, double writingHeight, bool whole)
+        {
+            if (beingWritten) return Math.Max(PillHeight, writingHeight + 6);
+            int lines = LinesOf(string.IsNullOrEmpty(words) ? "Comment" : words, whole ? MostLines : RestLines).Length;
+            return PillHeight + (Math.Max(1, lines) - 1) * LabelLine;
+        }
+
+        static readonly Dictionary<string, string[]> wrapped = new Dictionary<string, string[]>();
+
+        // A label's words as the lines it shows them in, no more than "most" of them: the last
+        // then ends in an ellipsis. Remembered, because a label asks every time it is placed.
+        static string[] LinesOf(string words, int most)
+        {
+            string key = most + "\u001f" + words;
+            if (wrapped.TryGetValue(key, out string[] lines)) return lines;
+            Func<string, double> measure = text => Picture.Text(text, LabelTextSize, Wpf.FontWeights.SemiBold, Picture.Ink).WidthIncludingTrailingWhitespace;
+            List<string> made = WrapWords(words, MaxTextWidth, measure, most, out bool more);
+            if (more)
+            {
+                // The ellipsis goes after the last words shown, not on a line left empty.
+                while (made.Count > 1 && made[made.Count - 1].Length == 0) made.RemoveAt(made.Count - 1);
+                string last = made[made.Count - 1];
+                while (last.Length > 0 && measure(last + "…") > MaxTextWidth) last = last.Substring(0, last.Length - 1).TrimEnd();
+                made[made.Count - 1] = last + "…";
+            }
+            if (wrapped.Count > 400) wrapped.Clear();
+            return wrapped[key] = made.ToArray();
+        }
+
+        /// <summary>
+        /// Words as lines no wider than "width", going by "measure": broken at every new line
+        /// typed, and where a line is full at its last space (a word longer than a whole line
+        /// is broken where it must be). No more than "most" lines: "more" says there were more.
+        /// </summary>
+        internal static List<string> WrapWords(string words, double width, Func<string, double> measure, int most, out bool more)
+        {
+            var lines = new List<string>();
+            more = false;
+            foreach (string typed in (words ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+            {
+                string rest = typed.TrimEnd();
+                do
+                {
+                    if (lines.Count >= most)
+                    {
+                        more = true;
+                        return lines;
+                    }
+                    int take = rest.Length;
+                    if (take > 1 && measure(rest) > width)
+                    {
+                        // The most letters that fit,
+                        int fits = 1, tooMany = rest.Length;
+                        while (tooMany - fits > 1)
+                        {
+                            int middle = (fits + tooMany) / 2;
+                            if (measure(rest.Substring(0, middle)) <= width) fits = middle;
+                            else tooMany = middle;
+                        }
+                        take = fits;
+                        if (rest[fits] != ' ')
+                        {
+                            // back to the end of the last whole word among them, if there is one.
+                            int space = rest.LastIndexOf(' ', fits - 1);
+                            if (space > 0 && rest.Substring(0, space).Trim().Length > 0) take = space;
+                            else if (take > 1 && char.IsLowSurrogate(rest[take])) take--; // not through the middle of one character
+                        }
+                    }
+                    lines.Add(rest.Substring(0, take).TrimEnd());
+                    rest = rest.Substring(take).TrimStart();
+                } while (rest.Length > 0);
+            }
+            return lines;
         }
 
         // Where a comment would land: a ring, filled once it has snapped onto a sketch
@@ -767,7 +973,9 @@ namespace RhinoSketchingTool
 #if MAC
     /// <summary>
     /// Where a comment's text is typed on a Mac: a small dialog. Return (or Save) keeps the
-    /// text, Esc (or Cancel) gives up, and saving no text removes the comment.
+    /// text, Shift + Return starts a new line, Esc (or Cancel) gives up, and saving no text
+    /// removes the comment unless it carries files. Attach chooses files for it; the dialog
+    /// names what it carries.
     ///
     /// On Windows the text is typed in place, in a bare box floating over the label (the
     /// class below). Putting that box in the right spot takes the viewport's place on
@@ -777,12 +985,18 @@ namespace RhinoSketchingTool
     internal sealed class CommentEditor
     {
         Eto.Forms.Dialog<string> dialog;
-        Eto.Forms.TextBox box;
+        Eto.Forms.TextArea box;
         string pendingText;
         int session;
 
         /// <summary>Called once when the dialog closes, with the text: null if it was given up.</summary>
         public Action<string> Finished;
+
+        /// <summary>The Attach button: choose files for the comment. Says what the comment then carries.</summary>
+        public Func<string> Attach;
+
+        /// <summary>What the comment carries as the dialog opens, in words: empty for nothing.</summary>
+        public Func<string> Attached;
 
         public bool IsOpen => pendingText != null;
 
@@ -802,18 +1016,41 @@ namespace RhinoSketchingTool
             string result = null;
             try
             {
-                var input = box = new Eto.Forms.TextBox { Text = pendingText, PlaceholderText = "Add a comment", Width = 320 };
+                // Four lines' room: with more, the box scrolls.
+                var input = box = new Eto.Forms.TextArea { Text = pendingText, Size = new Eto.Drawing.Size(320, 76), Wrap = true, AcceptsReturn = true, AcceptsTab = false };
+                var keys = new Eto.Forms.Label { Text = "Return keeps the comment. Shift + Return starts a new line.", Width = 320, Wrap = Eto.Forms.WrapMode.Word, TextColor = Eto.Drawing.Colors.Gray };
                 var save = new Eto.Forms.Button { Text = "Save" };
                 var cancel = new Eto.Forms.Button { Text = "Cancel" };
+                var attach = new Eto.Forms.Button { Text = "Attach…", ToolTip = "Attach files to the comment" };
+                // What the comment carries, by name: nothing to say until it carries something.
+                var carried = new Eto.Forms.Label { Width = 320, Wrap = Eto.Forms.WrapMode.Word, TextColor = Eto.Drawing.Colors.Gray };
+                Action<string> say = names =>
+                {
+                    carried.Text = string.IsNullOrEmpty(names) ? "" : "Attached: " + names;
+                    carried.Visible = !string.IsNullOrEmpty(names);
+                };
+                say(Attached?.Invoke());
                 using var asking = dialog = new Eto.Forms.Dialog<string> { Title = "Comment", Padding = 16, Resizable = false };
-                save.Click += (s, e) => asking.Close(input.Text ?? "");
+                save.Click += (s, e) => asking.Close(Plain(input.Text));
                 cancel.Click += (s, e) => asking.Close(null);
+                input.KeyDown += (s, e) =>
+                {
+                    // Return alone is Save's; with Shift it is left to the box, which starts a new line.
+                    if (e.Key != Eto.Forms.Keys.Enter || e.Shift) return;
+                    e.Handled = true;
+                    asking.Close(Plain(input.Text));
+                };
+                attach.Click += (s, e) =>
+                {
+                    if (Attach != null) say(Attach());
+                    input.Focus();
+                };
                 asking.DefaultButton = save;
                 asking.AbortButton = cancel;
                 asking.Content = new Eto.Forms.StackLayout
                 {
                     Spacing = 12,
-                    Items = { input, new Eto.Forms.StackLayout { Orientation = Eto.Forms.Orientation.Horizontal, Spacing = 8, Items = { cancel, save } } },
+                    Items = { input, keys, carried, new Eto.Forms.StackLayout { Orientation = Eto.Forms.Orientation.Horizontal, Spacing = 8, Items = { attach, cancel, save } } },
                 };
                 asking.Shown += (s, e) => input.Focus();
                 result = asking.ShowModal(Rhino.UI.RhinoEtoApp.MainWindowForDocument(doc));
@@ -828,7 +1065,7 @@ namespace RhinoSketchingTool
         /// <summary>Close, keeping what has been typed.</summary>
         public void Commit()
         {
-            if (IsOpen) Close(box?.Text ?? pendingText);
+            if (IsOpen) Close(Plain(box?.Text ?? pendingText));
         }
 
         /// <summary>Close as Esc does.</summary>
@@ -836,6 +1073,9 @@ namespace RhinoSketchingTool
         {
             if (IsOpen) Close(null);
         }
+
+        // What was typed, with its new lines written one way.
+        static string Plain(string text) => (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
 
         /// <summary>For tests: type into the box.</summary>
         internal void Type(string text)
@@ -865,40 +1105,70 @@ namespace RhinoSketchingTool
     }
 #else
     /// <summary>
-    /// The box a comment's text is typed in: a bare text field floating over the comment's
-    /// label in the viewport. Return keeps the text, Esc gives up, and clicking anywhere
-    /// else keeps it too.
+    /// The box a comment's text is typed in: a bare text area floating over the comment's
+    /// label in the viewport, with a paperclip at its head that attaches files. Return keeps
+    /// the text, Shift + Return starts a new line, Esc gives up, and clicking anywhere else
+    /// keeps it too. The box is a line tall and grows upwards with the lines typed, up to
+    /// MostLines; with more it scrolls, and a bar a few pixels wide shows at its right.
     /// </summary>
     internal sealed class CommentEditor
     {
+        /// <summary>The most lines the box shows before it scrolls.</summary>
+        public const int MostLines = 4;
+
+        const string Hint = "Add a comment, then Return";
+        const float FontPoints = 8.6f;
+        const double LineGuess = 15.3; // a line of the box's font, until the box itself says
+
         Eto.Forms.Form form;
-        Eto.Forms.TextBox box;
+        Eto.Forms.TextArea box;
+        Wpf.Controls.TextBox native; // the same box as WPF has it: null if that is not what Eto made of it
+        Eto.Drawing.Color back;      // the label's own colour, light or dark: the box is part of the label
         bool done = true;
+        bool held;             // the focus is away for a moment (the file picker): the box stays open
+        ScreenPoint at;        // the box's lower left corner on screen, in pixels
+        double scale = 1;
+        double width, textWidth; // of the box, and of the words in it (the box less the paperclip)
+        double row;            // how tall it is with one line
+        double line = LineGuess;
 
         /// <summary>Called once when the box closes, with the text: null if Esc was pressed.</summary>
         public Action<string> Finished;
 
         /// <summary>
-        /// Ctrl + V was pressed. True if there was a picture on the clipboard and it has been
-        /// taken for the comment; false leaves the paste to the box, which takes text.
+        /// Ctrl + V was pressed. True if there was a picture (or copied files) on the clipboard
+        /// and it has been taken for the comment; false leaves the paste to the box, which takes text.
         /// </summary>
         public Func<bool> PasteImage;
 
+        /// <summary>The paperclip was clicked: choose files for the comment.</summary>
+        public Action Attach;
+
+        /// <summary>The box has grown or shrunk with the lines in it.</summary>
+        public Action Resized;
+
         public bool IsOpen => !done;
 
-        /// <summary>Open at a place on screen (in pixels), sized in pixels at 100 % display scaling.</summary>
-        public void Open(ScreenPoint screen, double scale, double width, double height, string text)
+        /// <summary>How tall the box is, in pixels at 100 % display scaling.</summary>
+        public double BoxHeight { get; private set; }
+
+        /// <summary>
+        /// Open with its lower left corner at a place on screen (in pixels). Width and row
+        /// (its height with one line in it) are in pixels at 100 % display scaling. With
+        /// clipWidth, that much of the width at the head is the paperclip (clip, and clipOver
+        /// while the pointer is on it); the rest is the text.
+        /// </summary>
+        public void Open(ScreenPoint corner, double scale, double width, double row, string text,
+            double clipWidth = 0, Eto.Drawing.Image clip = null, Eto.Drawing.Image clipOver = null)
         {
             Commit();
-            box = new Eto.Forms.TextBox
-            {
-                Text = text ?? "",
-                PlaceholderText = "Add a comment, then Return",
-                ShowBorder = false,
-                BackgroundColor = Eto.Drawing.Colors.White,
-                TextColor = Eto.Drawing.Color.FromArgb(0x15, 0x17, 0x1c),
-                Font = new Eto.Drawing.Font("Segoe UI", 8.6f),
-            };
+            held = false;
+            at = corner;
+            this.scale = scale;
+            Eto.Forms.Control content = Build(text, width, row, clipWidth, clip, clipOver);
+            // An earlier box can still report losing the focus after this one has opened:
+            // each box only ever speaks for itself.
+            Eto.Forms.TextArea mine = box;
             form = new Eto.Forms.Form
             {
                 WindowStyle = Eto.Forms.WindowStyle.None,
@@ -906,22 +1176,19 @@ namespace RhinoSketchingTool
                 Resizable = false,
                 Minimizable = false,
                 Maximizable = false,
-                BackgroundColor = Eto.Drawing.Colors.White,
+                BackgroundColor = back,
                 Padding = 0,
-                Content = box,
-                ClientSize = new Eto.Drawing.Size((int)width, (int)height),
+                Content = content,
+                ClientSize = new Eto.Drawing.Size((int)width, (int)Math.Round(BoxHeight)),
                 Owner = Rhino.UI.RhinoEtoApp.MainWindow,
             };
             done = false;
-            // An earlier box can still report losing the focus after this one has opened:
-            // each box only ever speaks for itself.
-            Eto.Forms.TextBox mine = box;
             box.KeyDown += (s, e) =>
             {
                 if (box != mine) return;
-                if (e.Key == Eto.Forms.Keys.Enter)
+                if (e.Key == Eto.Forms.Keys.Enter && !e.Shift)
                 {
-                    e.Handled = true;
+                    e.Handled = true; // Return keeps the comment; with Shift it is the box's, and starts a new line
                     Commit();
                 }
                 else if (e.Key == Eto.Forms.Keys.Escape)
@@ -931,23 +1198,272 @@ namespace RhinoSketchingTool
                 }
                 else if (e.Key == Eto.Forms.Keys.V && e.Control && !e.Alt && !e.Shift && PasteImage != null && PasteImage())
                 {
-                    e.Handled = true; // a picture: there is no text to put in the box
+                    e.Handled = true; // a picture or files: there is no text to put in the box
                 }
             };
-            box.LostFocus += (s, e) => { if (box == mine) Commit(); };
-            MoveTo(screen, scale);
+            box.LostFocus += (s, e) => { if (box == mine && !held) Commit(); };
+            box.TextChanged += (s, e) => { if (box == mine && !done) Fit(); };
+            Place();
             form.Show();
             box.Focus();
             box.CaretIndex = box.Text.Length;
+            Fit(); // on screen now, the box can count its own lines
         }
 
-        public void MoveTo(ScreenPoint screen, double scale)
+        /// <summary>
+        /// The box, and the paperclip at its head, as they fill the form. Made apart from the
+        /// form, so that they can be looked at without Rhino (mac/tests/Drawing).
+        /// </summary>
+        internal Eto.Forms.Control Build(string text, double width, double row, double clipWidth, Eto.Drawing.Image clip, Eto.Drawing.Image clipOver)
         {
-            if (form != null && !done) form.Location = new Eto.Drawing.Point((int)Math.Round(screen.X / scale), (int)Math.Round(screen.Y / scale));
+            this.width = width;
+            this.row = row;
+            textWidth = clip != null ? width - clipWidth : width;
+            Media.Color glass = Picture.Glass, ink = Picture.Ink;
+            back = Eto.Drawing.Color.FromArgb(glass.R, glass.G, glass.B);
+            box = new Eto.Forms.TextArea
+            {
+                Text = text ?? "",
+                Wrap = true,
+                AcceptsReturn = true, // for Shift + Return: Return alone is taken before the box sees it
+                AcceptsTab = false,
+                BackgroundColor = back,
+                TextColor = Eto.Drawing.Color.FromArgb(ink.R, ink.G, ink.B),
+                Font = new Eto.Drawing.Font("Segoe UI", FontPoints),
+                Size = new Eto.Drawing.Size(10, 10), // it takes the room the form gives it, not the room a text area asks for
+            };
+            Eto.Forms.TextArea mine = box;
+            line = LineGuess;
+            native = box.ControlObject as Wpf.Controls.TextBox;
+            if (native != null)
+            {
+                try
+                {
+                    line = native.FontFamily.LineSpacing * native.FontSize;
+                    Dress(native, Hint, Math.Max(0, (row - line) / 2), glass, ink, Picture.Muted);
+                }
+                catch (Exception)
+                {
+                    native = null; // a plain text area then: it takes lines all the same, with the system's own frame and bar
+                }
+            }
+            BoxHeight = HeightFor(GuessLines(box.Text));
+            if (!(clipWidth > 0) || clip == null) return box;
+
+            // The paperclip is painted, not a button: it never takes the focus from the text.
+            bool over = false;
+            var button = new Eto.Forms.Drawable
+            {
+                Size = new Eto.Drawing.Size((int)clipWidth, (int)row),
+                BackgroundColor = back,
+                Cursor = Eto.Forms.Cursors.Pointer,
+                ToolTip = "Attach files",
+            };
+            // Beside the first line, however many lines there are.
+            button.Paint += (s, e) => e.Graphics.DrawImage(over && clipOver != null ? clipOver : clip, 0, 0, (float)clipWidth, (float)row);
+            button.MouseEnter += (s, e) => { over = true; button.Invalidate(); };
+            button.MouseLeave += (s, e) => { over = false; button.Invalidate(); };
+            button.MouseDown += (s, e) =>
+            {
+                if (box != mine || done || held || Attach == null) return;
+                e.Handled = true;
+                held = true; // whatever the click and the picker do to the focus, the box stays
+                // Once the click has been dealt with: a dialog must not open in the middle of it.
+                Eto.Forms.Application.Instance.AsyncInvoke(() =>
+                {
+                    try
+                    {
+                        if (box == mine && !done) Attach?.Invoke();
+                    }
+                    finally
+                    {
+                        held = false;
+                        if (box == mine && !done) TakeFocus();
+                    }
+                });
+            };
+            return new Eto.Forms.TableLayout
+            {
+                Padding = 0,
+                Spacing = new Eto.Drawing.Size(0, 0),
+                BackgroundColor = back,
+                Rows = { new Eto.Forms.TableRow(new Eto.Forms.TableCell(button, false), new Eto.Forms.TableCell(box, true)) { ScaleHeight = true } },
+            };
+        }
+
+        // The bar at the right of a box with more lines than it shows: four pixels wide, a
+        // rounded grey thumb and nothing else. (THUMB is the thumb's colour.)
+        const string ThinBar =
+            "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ScrollBar'>" +
+            "<Setter Property='Width' Value='4'/><Setter Property='MinWidth' Value='4'/>" +
+            "<Setter Property='Background' Value='Transparent'/>" +
+            "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'>" +
+            "<Grid Background='Transparent'><Track Name='PART_Track' IsDirectionReversed='True'><Track.Thumb><Thumb>" +
+            "<Thumb.Template><ControlTemplate TargetType='Thumb'><Border Background='THUMB' CornerRadius='1.5' Margin='0,1,1,1'/></ControlTemplate></Thumb.Template>" +
+            "</Thumb></Track.Thumb></Track></Grid>" +
+            "</ControlTemplate></Setter.Value></Setter></Style>";
+
+        /// <summary>
+        /// The box as WPF has it, made to look like part of the label: no frame, the label's
+        /// own colours, lines that wrap, "pad" above and below them, a bar a few pixels wide in
+        /// place of the system's, and a hint while the box is empty. (WPF's text box has no
+        /// hint of its own: it is painted as the box's background.)
+        /// </summary>
+        internal static void Dress(Wpf.Controls.TextBox box, string hint, double pad, Media.Color back, Media.Color ink, Media.Color muted)
+        {
+            box.BorderThickness = new Wpf.Thickness(0);
+            box.Padding = new Wpf.Thickness(0, pad, 0, pad);
+            box.TextWrapping = Wpf.TextWrapping.Wrap;
+            box.AcceptsReturn = true;
+            box.AcceptsTab = false;
+            box.VerticalContentAlignment = Wpf.VerticalAlignment.Top;
+            box.HorizontalScrollBarVisibility = Wpf.Controls.ScrollBarVisibility.Disabled;
+            box.VerticalScrollBarVisibility = Wpf.Controls.ScrollBarVisibility.Hidden; // until there is more than the box shows (Lines)
+            box.SpellCheck.IsEnabled = false;
+            box.Foreground = new Media.SolidColorBrush(ink);
+            box.CaretBrush = new Media.SolidColorBrush(ink);
+            // The thumb: the hint's grey, half as strong.
+            string thumb = "#80" + muted.R.ToString("X2") + muted.G.ToString("X2") + muted.B.ToString("X2");
+            box.Resources[typeof(Wpf.Controls.Primitives.ScrollBar)] = Wpf.Markup.XamlReader.Parse(ThinBar.Replace("THUMB", thumb));
+
+            var plain = new Media.SolidColorBrush(back);
+            var words = new Wpf.Controls.TextBlock
+            {
+                Text = hint,
+                FontFamily = box.FontFamily,
+                FontSize = box.FontSize,
+                Foreground = new Media.SolidColorBrush(muted),
+            };
+            // Where the box's own first line begins: it sets its words in by two pixels.
+            var plate = new Wpf.Controls.Border { Background = plain, Padding = new Wpf.Thickness(2, pad, 0, 0), Child = words };
+            var shown = new Media.VisualBrush(plate) { Stretch = Media.Stretch.None, AlignmentX = Media.AlignmentX.Left, AlignmentY = Media.AlignmentY.Top };
+            Action show = () => box.Background = string.IsNullOrEmpty(box.Text) ? (Media.Brush)shown : plain;
+            box.TextChanged += (s, e) => show();
+            show();
+        }
+
+        // How tall the box is with this many lines in it: no more than MostLines' worth. With
+        // more than one line it has a pixel to spare, so that at no display scaling does
+        // rounding leave the last line a hair short of fitting (which would make it scroll).
+        double HeightFor(int lines)
+        {
+            int shown = Math.Max(1, Math.Min(MostLines, lines));
+            return Math.Ceiling(row + (shown - 1) * line) + (shown > 1 ? 1 : 0);
+        }
+
+        // Size the box to the lines in it.
+        void Fit()
+        {
+            double height = HeightFor(Lines());
+            if (height == BoxHeight) return;
+            BoxHeight = height;
+            Place();
+            Resized?.Invoke();
+        }
+
+        // The lines the words take, wrapped as the box wraps them. The bar shows only when
+        // there are more than the box does: the count is made without it, so that the bar
+        // coming and going (it takes a little of the width) can never change the count.
+        int Lines()
+        {
+            if (native != null)
+            {
+                try
+                {
+                    native.VerticalScrollBarVisibility = Wpf.Controls.ScrollBarVisibility.Hidden;
+                    native.UpdateLayout();
+                    int count = native.LineCount;
+                    if (count > MostLines) native.VerticalScrollBarVisibility = Wpf.Controls.ScrollBarVisibility.Auto;
+                    if (count > 0) return count;
+                }
+                catch (Exception)
+                {
+                    // Not laid out yet: a guess will do until it is.
+                }
+            }
+            return GuessLines(box?.Text);
+        }
+
+        // The same without asking the box, which cannot say before it is on screen.
+        int GuessLines(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 1;
+            double pixels = FontPoints * 96 / 72;
+            return Math.Max(1, SketchController.WrapWords(text, textWidth - 6,
+                words => Picture.Text(words, pixels, Wpf.FontWeights.Normal, Picture.Ink).WidthIncludingTrailingWhitespace, MostLines + 1, out _).Count);
+        }
+
+        // Where the box is and how large: held by its lower left corner, so that it grows upwards.
+        void Place()
+        {
+            if (form == null || done) return;
+            // (A form's place and size are in pixels at 100 %.)
+            int height = (int)Math.Round(BoxHeight);
+            var size = new Eto.Drawing.Size((int)width, height);
+            var corner = new Eto.Drawing.Point((int)Math.Round(at.X / scale), (int)Math.Round(at.Y / scale) - height);
+            if (form.ClientSize != size)
+            {
+                // Growing: up first, then longer, so that it never shows below its place. Shrinking: the other way.
+                if (size.Height > form.ClientSize.Height)
+                {
+                    form.Location = corner;
+                    form.ClientSize = size;
+                    return;
+                }
+                form.ClientSize = size;
+            }
+            form.Location = corner;
+        }
+
+        /// <summary>
+        /// Do something that takes the focus away (the file picker) without the box closing
+        /// over it; the box has the focus again afterwards, to go on typing.
+        /// </summary>
+        public void Hold(Action work)
+        {
+            if (done) return;
+            bool already = held;
+            held = true;
+            try
+            {
+                work();
+            }
+            finally
+            {
+                if (!already)
+                {
+                    held = false;
+                    if (!done) TakeFocus();
+                }
+            }
+        }
+
+        // Back to the box, with the caret after what has been typed.
+        void TakeFocus()
+        {
+            try
+            {
+                form?.BringToFront();
+                if (box == null) return;
+                box.Focus();
+                box.CaretIndex = (box.Text ?? "").Length;
+            }
+            catch (Exception)
+            {
+                // The box is closing.
+            }
+        }
+
+        /// <summary>The box's lower left corner has moved (the view under it has).</summary>
+        public void MoveTo(ScreenPoint corner, double scale)
+        {
+            at = corner;
+            this.scale = scale;
+            Place();
         }
 
         /// <summary>Close, keeping what has been typed.</summary>
-        public void Commit() => Finish(box?.Text ?? "");
+        public void Commit() => Finish((box?.Text ?? "").Replace("\r\n", "\n").Replace('\r', '\n'));
 
         /// <summary>Close as Esc does.</summary>
         public void Cancel() => Finish(null);

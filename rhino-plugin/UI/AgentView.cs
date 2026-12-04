@@ -474,9 +474,9 @@ namespace RhinoSketchingTool
                         chips.Add(new JsonMap { ["kind"] = "sketch", ["label"] = groups.Sketches.FirstOrDefault(g => g.Id == id)?.Name ?? "Group " + id });
                     foreach (int id in snapshot.CommentGroups)
                         chips.Add(new JsonMap { ["kind"] = "comment", ["label"] = groups.Comments.FirstOrDefault(g => g.Id == id)?.Name ?? "Group " + id });
-                    // The pictures on those comments go along as files too.
-                    foreach (SketchController.CommentImageRef image in snapshot.Images)
-                        chips.Add(new JsonMap { ["kind"] = "file", ["label"] = image.Label });
+                    // What those comments carry (pictures and other files) goes along as files too.
+                    foreach (SketchController.CommentFileRef file in snapshot.Files)
+                        chips.Add(new JsonMap { ["kind"] = "file", ["label"] = file.Label });
                     foreach (ViewRef view in snapshot.Views)
                         chips.Add(new JsonMap { ["kind"] = "view", ["label"] = view.Name });
                 }

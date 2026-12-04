@@ -50,12 +50,23 @@ to return to the top. The option row changes with the tool:
   below). It stays picked with the other methods and tools until the chip's x is clicked or
   Crayon is turned off.
 - **Eraser**: Whole sketch | Part.
-- **Comments**: one line of help. A comment can carry a **picture**: point at a comment and
-  click the picture button at the end of its label to choose a file, or press Ctrl + V while
-  typing a comment with a picture on the clipboard (Windows). It shows as a small thumbnail
-  above the label; the button in its corner (two diagonal arrows) makes it larger and smaller
-  again, with any tool. Made larger, it has an x that takes it off (Comments tool). The
-  picture is kept in the 3dm file on the comment itself, no larger than 1280 pixels.
+- **Comments**: one line of help. A comment's words can run to several lines: **Return**
+  keeps the comment, **Shift + Return** starts a new line, and long lines wrap. The box they
+  are typed in grows with them up to four lines, then scrolls, with a thin bar at its right
+  (on a Mac the words are typed in a dialog). A label shows up to four lines of its words,
+  ending in an ellipsis when there are more, and all of them while the pointer is on it. A
+  comment can carry **files**, of any kind and up to eight: the paperclip at the head of the
+  box a comment is typed in opens a file picker (on a Mac, the dialog's *Attach…* button),
+  Ctrl + V while typing takes a picture or files copied in Explorer from the clipboard
+  (Windows), and pointing at a comment that is already there shows the same paperclip at the
+  end of its label. A single picture shows as a small thumbnail above the label; the button
+  in its corner (two diagonal arrows) makes it larger and smaller again, with any tool, and
+  made larger it has an x that takes it off (Comments tool). Anything more, or a file that is
+  not a picture, shows as attachment chips inside the label, above its words (an icon, the
+  name, a picture's size in pixels or a file's in bytes), each with an x while the Comments
+  tool is on; clicked while the comment is being typed, the x takes the file off and the
+  typing carries on. The files are kept in the 3dm file on the comment itself: a picture no
+  larger than 1280 pixels, any other file as it is, up to 5 MB (`Drawing/CommentFiles.cs`).
 - **Saved views**: Save view, then a button that says which saved view the viewport is in
   (*Saved views* when it is in none) and opens the list of them all: click one to go there,
   x (twice) to delete it. *Save this view* is at the top of the list too.
@@ -188,8 +199,18 @@ small thumbnails, above the box and in the message once it is sent. Pasted pictu
 kept in `%APPDATA%\Crayon\pasted` for two weeks. (Rhino's panel does not let Ctrl + V reach
 the page, so `AgentView` takes the key and hands the page the clipboard.)
 
-A picture on a comment goes to the assistant too, as an image file, when that comment's
-group is sent to the agent (its paper plane is violet): up to six per prompt.
+What a comment carries goes to the assistant too, when that comment's group is sent to the
+agent (its paper plane is violet). The prompt's context gives each comment as one remark
+about one place: its number and text, the point it marks in world coordinates, what it was
+put on (`on`: a sketch by name, or a model object with its type, name and layer), the
+viewport and camera it was made in (`madeIn`), and its `files`. Each file is written out
+from what the document holds of it into `%APPDATA%\Crayon\comment-files` (cleared after
+two weeks) and attached to the prompt: a picture as an image, any other file as a path for the assistant's
+file-reading tools. Its entry then says what it is attached as (`attachedAs`, and `path`
+for a file that is not an image). Up to six comment pictures and eight other comment files
+go with one prompt; any beyond that are named in the context with `attached: false`. Only
+content the document itself holds is ever sent: a document cannot name a file on the
+computer to be attached.
 
 Codex uses its local `app-server` protocol, including ChatGPT sign-in, model discovery,
 streaming and approval requests. Claude uses its streaming CLI protocol. Installing a

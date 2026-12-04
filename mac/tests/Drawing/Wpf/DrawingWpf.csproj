@@ -23,6 +23,8 @@
     <Reference Include="RhinoCommon" HintPath="$(RhinoSystem)\netcore\RhinoCommon.dll" Private="false" />
     <Reference Include="Rhino.UI" HintPath="$(RhinoSystem)\netcore\Rhino.UI.dll" Private="false" />
     <Reference Include="Eto" HintPath="$(RhinoSystem)\Eto.dll" Private="false" />
+    <!-- For the box a comment is typed in, whose controls Eto makes of WPF's (Program.cs, EditorPicture). -->
+    <Reference Include="Eto.Wpf" HintPath="$(RhinoSystem)\Eto.Wpf.dll" Private="false" />
   </ItemGroup>
 
   <ItemGroup>

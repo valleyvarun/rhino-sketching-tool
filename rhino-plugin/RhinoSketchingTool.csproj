@@ -23,9 +23,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- WPF's drawing, which the viewport toolbar is painted with (Toolbar.cs). Part of
-         Windows' .NET, and Rhino for Windows has it loaded already. -->
+    <!-- WPF's drawing, which the viewport toolbar is painted with (Toolbar.cs), and its
+         controls, for the box a comment is typed in (Comments.cs). Part of Windows' .NET,
+         and Rhino for Windows has it loaded already. -->
     <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
     <Reference Include="WindowsBase" />
     <Reference Include="System.Xaml" />
   </ItemGroup>

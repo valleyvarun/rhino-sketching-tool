@@ -81,6 +81,30 @@ namespace RhinoSketchingTool
             return folder;
         }
 
+        static readonly HashSet<string> swept = new HashSet<string>();
+
+        /// <summary>
+        /// One of Crayon's own folders whose subfolders each hold a file that is written once
+        /// and used by every prompt that takes it along (what comments carry, by the file's
+        /// id). Once a session, subfolders from more than two weeks ago are cleared away: a
+        /// file a prompt still needs is simply written again.
+        /// </summary>
+        public static string FolderKeptAWhile(string name)
+        {
+            string home = Folder(name);
+            if (!swept.Add(name)) return home;
+            try
+            {
+                foreach (string old in Directory.GetDirectories(home))
+                    if (Directory.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-KeptDays)) Directory.Delete(old, true);
+            }
+            catch (Exception)
+            {
+                // In use, or not ours to delete: left where it is.
+            }
+            return home;
+        }
+
         /// <summary>A picture from the clipboard, kept as a file: a PNG, made smaller (or a JPEG) if it would be over the limit for images.</summary>
         public static string Save(Eto.Drawing.Image image)
         {
