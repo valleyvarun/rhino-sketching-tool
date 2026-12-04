@@ -45,7 +45,10 @@ to return to the top. The option row changes with the tool:
   chip's x goes back); with 3D cursor, **Place cursor** then a click moves the cursor; with Over
   view, **Pick a view** opens the list of saved views (see below). **Ctrl + Shift + click**
   with the pen picks a face as well, as it selects one in Rhino (on empty space: back to the
-  viewport's own plane). Other modifier keys are left to Rhino.
+  viewport's own plane). Other modifier keys are left to Rhino. A picked plane is marked by a
+  little grid, which can be moved like any object with Select (see *The drawing plane's grid*
+  below). It stays picked with the other methods and tools until the chip's x is clicked or
+  Crayon is turned off.
 - **Eraser**: Whole sketch | Part.
 - **Comments**: one line of help. A comment can carry a **picture**: point at a comment and
   click the picture button at the end of its label to choose a file, or press Ctrl + V while
@@ -76,6 +79,28 @@ changes when it is picked in Crayon. If Auto CPlane was on, Crayon turns it off 
 status bar does (Rhino says so in the command history) and turns it on again as soon as
 Crayon is off; if it was off, it is left alone. See `Drawing/AutoCPlaneLock.cs`.
 
+**The drawing plane's grid.** A picked plane shows as a small blue grid centred on the
+picked point. It is there with every tool and drawing method, and goes only when the plane
+is given back or Crayon is turned off. The grid is a real curve in the document ("Crayon
+drawing plane", on the current layer), kept the way strokes are:
+
+- With **Select** it is an ordinary object, with a small dot in its middle. Click the dot
+  (or any of the grid's lines) and Rhino selects it as it would anything else, with the
+  gumball if Gumball is on in the status bar. Moving, turning or scaling the grid moves the
+  drawing plane with it; so do dragging it, Move, Rotate and the nudge keys. Undo takes such
+  a move back. Click elsewhere or press Esc to let go of it.
+- With any other tool it is a hidden object that Crayon draws, so nothing can select it or
+  snap to it, and the pen draws straight over it. Taking up another tool lets go of it.
+- Deleting it gives the plane back, like the *On a face* chip.
+
+The dot is never larger than Rhino's pick box and sits where two of the grid's lines cross,
+so a click anywhere on it reaches the grid. The grid is added, removed, hidden and shown
+without an Undo step and without marking the file as changed, it is taken out for the
+length of a save so that it is never in a `.3dm`, and it does not print.
+A copy of it is removed: only the grid itself is a plane. If the construction plane is set
+in Rhino while a face is picked, Rhino's plane stands (as before) and the grid goes. See
+`Drawing/PlaneGrid.cs` and `Drawing/PlaneGridShape.cs`.
+
 The colour picker offers presets, saturation/value, hue and hex entry. Colours belong
 to individual sketches. Snap shapes conservatively recognizes lines, rectangles and
 ellipses for Plane, Cursor and View. Object drawing stays on its surface, so it remains
@@ -99,20 +124,38 @@ or its layer, turn it off with the group's eye or the layer's light bulb, add a 
 in Rhino to get a new group, delete the layer to delete the group.
 
 - The **+** beside Sketches or Comments adds a group, and new sketches go into it. Each
-  list has one group being drawn in (its violet tick). There are no groups until something
+  list has one group being drawn in: the row with the violet outline (click a group's row
+  to draw in it). There are no groups until something
   is drawn or + is pressed; the layers are made then, not in every document Rhino opens.
 - The **trash** deletes a group with one click: its sketches (or comments) and its layer.
   Rhino's Undo brings all of it back. A sketch's own trash works the same way.
 - Each item has its own eye too; showing a group again keeps individually hidden items hidden.
 - A group that is turned off is not drawn into (the ink would not show): the next sketch
   starts a new group.
-- Each group's tick decides whether it goes to the agent with the next message; the eye
-  only shows or hides.
+- Each group's **paper plane** decides whether it goes to the agent with the next message:
+  violet, it is sent; grey, it stays. Click it to change that. The eye only shows or hides.
 
 A file from before groups were layers has its sketches on the `Sketch` layer itself. When
 it is opened, each of its groups is given its sublayer and its sketches are moved there
-(without an Undo step, and without the file asking to be saved). Group numbers, the ticks,
-the group being drawn in and the two options below are kept as document text.
+(without an Undo step, and without the file asking to be saved). Group numbers, the paper
+planes, the group being drawn in and the two options below are kept as document text.
+
+**Views in Layers.** Under Sketches and Comments, Views lists the document's saved views
+(Rhino's Named Views, the same ones as in the toolbar and in Rhino's own panel). The **+**
+saves the view you are looking through. Click a view, or its camera, to look through it;
+the one the viewport is in has the violet outline. The pencil (or a double-click) renames
+it, the trash deletes it, and Rhino's Undo brings it back.
+
+Each view has the paper plane the groups have, grey to begin with. A view whose paper plane
+is violet goes with the next message as its camera (location, target, direction, up, projection and lens,
+in world coordinates) and as a picture of the model seen from it. The picture is made as
+the message is sent, in the active viewport's display mode, with the sketches and comments
+that are showing and without the grid, the axes or Crayon's own tools; the viewport on
+screen does not move (`Drawing/ViewPictures.cs`). It is 1280 pixels along its longer side,
+in the saved view's own proportions, and is kept in `%APPDATA%\Crayon\view-pictures` for
+two weeks. Up to six views go with a picture; any further ones go as their cameras only.
+Which views are sent is kept as document text, by the view's id, so a renamed view is
+still sent.
 
 Under Agent in Layers, both options default on:
 
@@ -122,9 +165,10 @@ Under Agent in Layers, both options default on:
   prompt. It does not wait for the turn to end, so it does not depend on the turn going
   well. Turning it off keeps collecting in the same groups.
 - **Hide groups once sent**: when the turn has gone through, the groups the prompt took
-  along are turned off and unticked for the agent. Failed, stopped or denied turns, and
-  turns in which a tool went wrong, leave them showing, to be sent again. It also works
-  with the first option off. The eyes show used groups again.
+  along are turned off and their paper planes go grey, as do those of the saved views it
+  took along (a view has nothing to hide). Failed, stopped or denied turns, and turns in
+  which a tool went wrong, leave them as they were, to be sent again. It also works with
+  the first option off. The eyes show used groups again.
 
 The snapshot sent with a prompt stays fixed while the assistant works.
 
@@ -145,7 +189,7 @@ kept in `%APPDATA%\Crayon\pasted` for two weeks. (Rhino's panel does not let Ctr
 the page, so `AgentView` takes the key and hands the page the clipboard.)
 
 A picture on a comment goes to the assistant too, as an image file, when that comment's
-group is ticked for the agent: up to six per prompt.
+group is sent to the agent (its paper plane is violet): up to six per prompt.
 
 Codex uses its local `app-server` protocol, including ChatGPT sign-in, model discovery,
 streaming and approval requests. Claude uses its streaming CLI protocol. Installing a

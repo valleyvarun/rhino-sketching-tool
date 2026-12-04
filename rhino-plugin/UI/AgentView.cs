@@ -28,7 +28,7 @@ namespace RhinoSketchingTool
         bool dirty = true;   // something has changed that the page has not been told
         bool? lastDark;
         int contextTick;
-        int[] context = { 0, 0 }; // sketch groups, comment groups the next prompt carries
+        int[] context = { 0, 0, 0 }; // sketch groups, comment groups, saved views the next prompt carries
         string lastMcpMessage;
         bool warmed;
         bool taking;         // the page is being asked what the user did
@@ -222,7 +222,7 @@ namespace RhinoSketchingTool
                 try
                 {
                     int[] counts = DrawingContext.GroupCounts(RhinoDoc.ActiveDoc);
-                    if (counts[0] != context[0] || counts[1] != context[1]) { context = counts; dirty = true; }
+                    if (counts[0] != context[0] || counts[1] != context[1] || counts[2] != context[2]) { context = counts; dirty = true; }
                 }
                 catch { /* no document: nothing to count */ }
             }
@@ -300,6 +300,7 @@ namespace RhinoSketchingTool
                 ["dark"] = Theme.Dark,
                 ["contextSketchGroups"] = context[0],
                 ["contextCommentGroups"] = context[1],
+                ["contextViews"] = context[2],
                 ["providerChosen"] = Agent.ProviderChosen,
                 ["providerLabel"] = Agent.Label,
                 // An image goes with a small picture of itself: the page shows that instead of its name.
@@ -417,9 +418,10 @@ namespace RhinoSketchingTool
             {
                 List<object> chips = conv.Chips.TryGetValue(entry.Id, out List<object> sent) ? sent : new List<object>();
                 shown["chips"] = chips;
-                // Attached files show as chips, so the "Attached: ..." line is not repeated under them.
+                // Attached files show as chips (a saved view's picture as the view's), so the "Attached: ..." line is not repeated under them.
                 int attached = user.Text.IndexOf("\n\nAttached: ", StringComparison.Ordinal);
-                if (attached >= 0 && chips.Any(chip => Json.Text(Json.Map(chip).At("kind")) == "file")) shown["text"] = user.Text.Substring(0, attached);
+                if (attached >= 0 && chips.Any(chip => { string kind = Json.Text(Json.Map(chip).At("kind")); return kind == "file" || kind == "view"; }))
+                    shown["text"] = user.Text.Substring(0, attached);
             }
             return shown;
         }
@@ -456,8 +458,8 @@ namespace RhinoSketchingTool
             return copy;
         }
 
-        // The sketch and comment groups the next message carries (as Layers names them),
-        // and the files attached to it: the chips over the user's message.
+        // The sketch and comment groups and the saved views the next message carries (as
+        // Layers names them), and the files attached to it: the chips over the user's message.
         static List<object> SendChips()
         {
             var chips = new List<object>();
@@ -475,6 +477,8 @@ namespace RhinoSketchingTool
                     // The pictures on those comments go along as files too.
                     foreach (SketchController.CommentImageRef image in snapshot.Images)
                         chips.Add(new JsonMap { ["kind"] = "file", ["label"] = image.Label });
+                    foreach (ViewRef view in snapshot.Views)
+                        chips.Add(new JsonMap { ["kind"] = "view", ["label"] = view.Name });
                 }
             }
             catch (Exception) { /* no context to show */ }

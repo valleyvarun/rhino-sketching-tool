@@ -34,10 +34,16 @@ namespace RhinoSketchingTool
     /// too, as it selects one in Rhino. Other modifier keys are left to Rhino.
     ///
     /// Moving the plane onto a surface is the one thing here that changes Rhino's
-    /// construction plane, and it is only a loan: the plane goes back to where it was as
-    /// soon as another drawing method is chosen or sketching is turned off. The 3D cursor,
-    /// and the views at it, never touch the plane. Rhino's own Auto CPlane, which moves the
-    /// same plane, is off for as long as sketching is on (see AutoCPlaneLock).
+    /// construction plane, and it is only a loan: the plane goes back to where it was when
+    /// the "On a face" chip is clicked or sketching is turned off. Other tools and drawing
+    /// methods leave it where it is. The 3D cursor, and the views at it, never touch the
+    /// plane. Rhino's own Auto CPlane, which moves the same plane, is off for as long as
+    /// sketching is on (see AutoCPlaneLock).
+    ///
+    /// A picked plane is marked by a little grid, which is also what it is moved by: with
+    /// the Select tool, an object that can be selected and then moved, turned and scaled
+    /// like any other, the plane going wherever it goes. It is there whatever the tool,
+    /// for as long as sketching is on (see PlaneGrid.cs).
     ///
     /// Strokes are polyline curves on the "Sketch" layer, each on the sublayer of the group
     /// it is in (see AnnotationGroups), tagged with a user string so
@@ -151,7 +157,8 @@ namespace RhinoSketchingTool
         // a Rhino command was running: then the Esc was for that, and has cancelled it.
         void BackToSelect(bool commandRunning)
         {
-            if (active && !commandRunning) Tool = SketchTool.Select;
+            if (!active || commandRunning) return;
+            Tool = SketchTool.Select;
         }
 
         // Esc pressed twice in a row. One Esc is left to Rhino, to cancel whatever
@@ -175,6 +182,7 @@ namespace RhinoSketchingTool
             RhinoApp.Idle += OnIdle;
             PenHook.Install(); // for pen pressure, and for pen taps on the Sketch panel
             StartComments();
+            StartPlaneGrids();
         }
 
         // Strokes that are not as they should be are put right here, once no command is
@@ -187,6 +195,8 @@ namespace RhinoSketchingTool
             // The groups' layers first: a file from before groups were layers gets them here.
             if (!Dragging && !inCommand) AnnotationGroups.Tidy();
             conduit.Tidy(!inCommand);
+            // The grid on a picked plane may have been moved: the plane goes where it is.
+            if (!Dragging && !inCommand) SyncPlaneGrids();
             // Last, so that strokes are hidden again before Rhino looks at what is selected:
             // Rhino's Auto CPlane is off while Crayon is on, and back as soon as it is off.
             if (!inCommand) AutoCPlaneLock.Sync(active);
@@ -243,10 +253,10 @@ namespace RhinoSketchingTool
             set { if (method != value) { EndDrag(); SetMethod(value); Refresh(); } }
         }
 
-        // Leaving the Plane method gives back any construction plane it borrowed.
+        // A picked plane stays picked through other methods (and tools), with its grid:
+        // it is given back with the chip, by deleting the grid, or with Crayon off.
         void SetMethod(DrawMethod value)
         {
-            if (method == DrawMethod.Plane && value != DrawMethod.Plane) ReturnPlanes();
             method = value;
             picking = PickMode.None;
         }
@@ -307,6 +317,7 @@ namespace RhinoSketchingTool
 
         void Refresh()
         {
+            SyncPlaneGrids(); // a picked plane's grid comes and goes with the tool and the method
             RhinoDoc.ActiveDoc?.Views.Redraw();
             Changed?.Invoke(this, EventArgs.Empty);
         }
@@ -808,7 +819,7 @@ namespace RhinoSketchingTool
                 Vector3d x = Vector3d.CrossProduct(Vector3d.ZAxis, normal);
                 if (x.Length < 1e-6) x = Vector3d.XAxis;
                 x.Unitize();
-                BorrowPlane(viewport, new Plane(hit.Point, x, Vector3d.CrossProduct(normal, x)));
+                BorrowPlane(view.Document, viewport, new Plane(hit.Point, x, Vector3d.CrossProduct(normal, x)));
             }
             else if (!ReturnPlane(viewport))
             {
@@ -828,17 +839,28 @@ namespace RhinoSketchingTool
 
         // To draw on a surface with the Plane method, the viewport's construction plane is
         // moved onto it. That is a loan. The plane the viewport had before is kept, and
-        // put back when the Plane method is left or sketching is turned off.
-        void BorrowPlane(RhinoViewport viewport, Plane plane)
+        // put back when the chip is clicked, the grid deleted, or sketching turned off.
+        void BorrowPlane(RhinoDoc doc, RhinoViewport viewport, Plane plane)
         {
             // A loan stands until the plane is given back. But if the plane is no longer
             // where the tool put it, the user has moved it since, and that is the plane
             // to go back to.
             if (!borrowed.TryGetValue(viewport.Id, out BorrowedPlane loan) || !Same(viewport.ConstructionPlane(), loan.Moved))
+            {
+                if (loan != null) RemovePlaneGrid(loan);
                 borrowed[viewport.Id] = loan = new BorrowedPlane { Before = viewport.GetConstructionPlane() };
+            }
+            loan.Doc = doc.RuntimeSerialNumber;
             loan.Moved = plane;
             loan.Parked = false;
             MovePlane(viewport, plane);
+
+            // The grid that marks it: a new one, where the face was picked (SyncPlaneGrids
+            // puts it in the document), in place of the one on the face picked before.
+            RemovePlaneGrid(loan);
+            loan.Shape = PlaneGridShape.Make(plane, GridHalf(viewport, plane.Origin));
+            loan.Reselect = false;
+            loan.NoGrid = false;
         }
 
         // False if the tool had not moved this viewport's plane.
@@ -846,6 +868,7 @@ namespace RhinoSketchingTool
         {
             if (!borrowed.TryGetValue(viewport.Id, out BorrowedPlane loan)) return false;
             borrowed.Remove(viewport.Id);
+            RemovePlaneGrid(loan);
             // If the user has moved the plane themselves since, theirs stands.
             if (Same(viewport.ConstructionPlane(), loan.Moved)) viewport.SetConstructionPlane(loan.Before);
             return true;
@@ -855,6 +878,7 @@ namespace RhinoSketchingTool
         {
             if (borrowed.Count == 0) return;
             foreach (RhinoViewport viewport in Viewports(null)) ReturnPlane(viewport);
+            foreach (BorrowedPlane loan in borrowed.Values) RemovePlaneGrid(loan);
             borrowed.Clear(); // what is left belonged to viewports that are gone
         }
 
@@ -867,6 +891,7 @@ namespace RhinoSketchingTool
         void ParkPlanes(RhinoDoc doc, bool park)
         {
             if (borrowed.Count == 0 || doc == null) return;
+            if (park) ParkPlaneGrids(doc); // nor are the grids on them for the file
             foreach (RhinoViewport viewport in Viewports(doc))
             {
                 if (!borrowed.TryGetValue(viewport.Id, out BorrowedPlane loan) || loan.Parked == park) continue;
@@ -1222,6 +1247,14 @@ namespace RhinoSketchingTool
             public ConstructionPlane Before; // the plane as the viewport had it
             public Plane Moved;              // where the tool put it
             public bool Parked;              // back in place for the length of a save
+
+            // The grid that marks the plane (see PlaneGrid.cs).
+            public uint Doc;                 // the viewport's document (its RuntimeSerialNumber)
+            public Guid Grid;                // the grid's curve, while it is in the document
+            public uint GridSerial;          // that object's RuntimeSerialNumber when its points were last read
+            public Point3d[] Shape;          // its points: as made, or as the user has since moved, turned and scaled them
+            public bool Reselect;            // it was selected when it was taken out for a save
+            public bool NoGrid;              // the document would not take one
         }
 
         sealed class SavedView

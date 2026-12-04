@@ -385,7 +385,14 @@ namespace RhinoSketchingTool
             protected override void PreDrawObject(DrawObjectEventArgs e)
             {
                 RhinoObject obj = e.RhinoObject;
-                if (obj == null || obj.ObjectType != ObjectType.Curve || !strokes.IsPainted(obj)) return;
+                if (obj == null || obj.ObjectType != ObjectType.Curve) return;
+                // A picked plane's grid is an ordinary curve while Select is on: not in a picture made for the agent.
+                if (SketchController.PicturingView && obj.Attributes.GetUserString(SketchController.PlaneGridKey) != null)
+                {
+                    e.DrawObject = false;
+                    return;
+                }
+                if (!strokes.IsPainted(obj)) return;
                 bool showCurve = obj.IsSelected(false) != 0 || obj.IsHighlighted(false) != 0 || obj.GripsOn;
                 if (!showCurve) e.DrawObject = false;
             }
@@ -401,6 +408,7 @@ namespace RhinoSketchingTool
             foreach (Painted stroke in Strokes(e)) e.IncludeBoundingBox(stroke.Dabs.PaintedBox(e.Viewport));
             StrokeDabs drawing = Live();
             if (drawing != null && controller.LiveInDocument(e.RhinoDoc)) e.IncludeBoundingBox(drawing.PaintedBox(e.Viewport));
+            controller.IncludePlaneGrids(e); // a picked plane's grid, hidden too except with Select
 
             if (controller.CursorVisible)
             {
@@ -434,6 +442,7 @@ namespace RhinoSketchingTool
         protected override void PostDrawObjects(DrawEventArgs e)
         {
             frameNumber++;
+            if (!SketchController.PicturingView) controller.PaintPlaneGrids(e); // a picked plane's grid, while it is hidden: under the strokes
             PaintStrokes(e, false);
         }
 
@@ -486,6 +495,8 @@ namespace RhinoSketchingTool
             // Rhino disables scene depth testing for this pass. Only sketches belonging
             // to this saved camera come here; other views draw them with model geometry.
             PaintStrokes(e, true);
+            if (SketchController.PicturingView) return; // a picture for the agent: the model and the sketches, none of the tools
+            controller.PaintPlaneGridHandles(e); // with Select, the dot to click to pick up a plane's grid
             if (!controller.CursorVisible) return;
             Point3d origin = controller.Cursor;
             double length = AxisLength(e.Viewport);

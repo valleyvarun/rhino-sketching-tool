@@ -26,6 +26,51 @@ made, renamed or deleted in Rhino, and a file from before groups were layers bei
 its sublayers. Results go to `bin/groups-delete.log`.
 
 Both were rewritten on 2026-11-18 for groups as layers and have not been run since.
+
+`plane_grid_in_rhino.py` covers the grid that marks a picked drawing plane
+(`rhino-plugin/Drawing/PlaneGrid.cs`). It loads the staged build, so run
+`rhino-plugin\scripts\Build.ps1 -Stage` first. It is launched in the same isolated scheme, but
+without the `_Enter _-Exit _Enter` at the end of the line: the grid is only touched while
+no command is running, so the script starts a timer, ends, and the timer makes the checks
+and then closes that Rhino itself.
+
+```powershell
+Start-Process 'C:\Program Files\Rhino 8\System\Rhino.exe' -WindowStyle Hidden -ArgumentList '/scheme=CrayonValidation /nosplash /notemplate /runscript="_-RunPythonScript C:\rhino-sketching-tool\tests\Native\plane_grid_in_rhino.py"'
+```
+
+It picks a face of a box and checks that the grid stays with every tool and drawing method
+until Crayon is turned off, a hidden object that nothing can select except with Select
+(also after Undo or Rhino's Show), that the pen does not pick it up and that with Select a
+click on its dot is left to Rhino, that the dot is no larger than Rhino's pick box, that
+the drawing plane follows the grid when it is moved the way a gumball drag moves it, that
+Undo and Redo take the plane with them, that copies and squashed grids are dealt with,
+that the grid is not in a saved `.3dm`, that deleting it gives the plane back (and Undo
+brings both back), and that nothing is left when Crayon is turned off. A call cannot click
+for Rhino, so Rhino's own pick (and the gumball it brings) is only reported, on `INFO`
+lines, as is whether a hidden window's hit test reached the box. Results go to
+`bin/plane-grid.log`, with four pictures of the viewport beside it. Written on 2026-12-04
+and not yet run.
+
+`saved_views_in_rhino.py` covers the saved views of the Layers tab's Views section and
+what a ticked one sends to the agent. It loads the staged build too, and is launched like
+`run_in_rhino.py`, with the `_Enter _-Exit _Enter` at the end:
+
+```powershell
+Start-Process 'C:\Program Files\Rhino 8\System\Rhino.exe' -WindowStyle Hidden -ArgumentList '/scheme=CrayonValidation /nosplash /notemplate /runscript="_-RunPythonScript C:\rhino-sketching-tool\tests\Native\saved_views_in_rhino.py _Enter _-Exit _Enter"'
+```
+
+It checks the ticks (off to begin with, kept by the view's id through a rename, dropped
+with a deleted view, in the saved `.3dm`), the camera a prompt's context gives, and the
+picture made by `rhino-plugin/Drawing/ViewPictures.cs`: that it shows the model as the
+saved view sees it (compared with a capture taken with the viewport really in that view)
+and not as the viewport's own camera does, that the viewport's camera, projection and
+construction plane are exactly where they were afterwards, that a viewport in a saved view
+is still taken to be in it, that a parallel view is pictured from a perspective viewport,
+and that six views go with a picture and further ones without. It also runs the step a
+prompt takes (`Agent.ViewPictures`), which writes one picture under
+`%APPDATA%\Crayon\view-pictures` and removes it again. It makes no model requests. A
+failed check does not stop the ones after it. Results go to `bin/saved-views.log`, with
+the pictures beside it. Written on 2026-12-04 and not yet run.
 # RhinoMCP integration
 
 Run `mcp_in_rhino.py` in a **new, blank** Rhino process with `/scheme=CrayonValidation

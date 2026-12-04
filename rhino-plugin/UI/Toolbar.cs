@@ -430,7 +430,7 @@ namespace RhinoSketchingTool
         // Over everything else in the viewport.
         protected override void DrawForeground(DrawEventArgs e)
         {
-            if (broken || e.Display.IsPrinting || e.Display.IsInViewCapture) return;
+            if (broken || e.Display.IsPrinting || e.Display.IsInViewCapture || SketchController.PicturingView) return;
             try
             {
                 RhinoView view = e.RhinoDoc?.Views.ActiveView;
@@ -588,7 +588,7 @@ namespace RhinoSketchingTool
                 case Part.View: return "Draw on a fixed plane in front of a saved view's camera";
                 case Part.ViewList: return PenList ? "Choose the saved view for the drawing plane" : "Go to a saved view";
                 case Part.PickFace: return controller.Picking == PickMode.Face ? "Click a face of an object (click here again to cancel)" : "Click a face of an object to draw on it · or Ctrl+Shift+click one";
-                case Part.FaceChip: return "Back to the construction plane";
+                case Part.FaceChip: return "Back to the construction plane · to move this plane, click its grid with Select";
                 case Part.PlaceCursor: return controller.Picking == PickMode.Cursor ? "Click in the model (click here again to cancel)" : "Click in the model to put the 3D cursor there";
                 case Part.Color: return "Pen colour";
                 case Part.Snap: return "Turn rough lines, boxes and ellipses into clean ones";

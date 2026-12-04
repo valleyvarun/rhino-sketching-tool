@@ -24,6 +24,7 @@ namespace RhinoSketchingTool
         public List<AnnotationGroup> Comments = new List<AnnotationGroup>();
         public int ActiveSketch, ActiveComment; // the group new sketches (or comments) go into: 0 while there is none
         public bool ActiveOnly = true, NewGroup = true, HideUsed = true;
+        public HashSet<string> Views = new HashSet<string>(StringComparer.Ordinal); // the saved views ticked for the agent, by key (SketchController.NamedViewKey)
 
         internal Guid SketchParent, CommentParent;    // the "Sketch" and "Comments" layers
         internal int NextSketch = 1, NextComment = 1; // an id is never given twice
@@ -48,7 +49,8 @@ namespace RhinoSketchingTool
     ///
     /// What Rhino has no place for is kept as document text: each group's number, its tick
     /// for the agent, which group is being drawn in, and the Agent options. Reading never
-    /// changes the document; Tidy does the housekeeping once Rhino is idle.
+    /// changes the document; Tidy does the housekeeping once Rhino is idle. The saved views
+    /// ticked for the agent (the Views section of the Layers tab) are kept there as well.
     ///
     /// A file from before groups were layers has its sketches on the "Sketch" layer itself,
     /// each tagged with its group's number: Tidy gives every such group its sublayer and
@@ -72,6 +74,8 @@ namespace RhinoSketchingTool
             state.ActiveOnly = !(json.At("activeOnly") is bool activeOnly) || activeOnly;
             state.NewGroup = !(json.At("newGroup") is bool newGroup) || newGroup;
             state.HideUsed = !(json.At("hideUsed") is bool hideUsed) || hideUsed;
+            foreach (object ticked in Json.List(json.At("views")))
+                if (ticked is string view && view.Length > 0) state.Views.Add(view);
             Resolve(doc, state, false, json);
             Resolve(doc, state, true, json);
             state.ActiveSketch = Active(json.At("activeSketch"), state.Sketches);
@@ -245,6 +249,7 @@ namespace RhinoSketchingTool
                 ["activeOnly"] = state.ActiveOnly, ["newGroup"] = state.NewGroup, ["hideUsed"] = state.HideUsed,
                 ["nextSketch"] = state.NextSketch, ["nextComment"] = state.NextComment,
                 ["sketchLayer"] = state.SketchParent.ToString(), ["commentLayer"] = state.CommentParent.ToString(),
+                ["views"] = state.Views.OrderBy(key => key, StringComparer.Ordinal).Select(key => (object)key).ToList(),
             });
             if (text != doc.Strings.GetValue(Section, Entry))
             {
@@ -504,6 +509,21 @@ namespace RhinoSketchingTool
             Save(doc, state);
         }
 
+        /// <summary>
+        /// A saved view's tick: ticked, it goes to the agent with the next message, as its
+        /// camera and a picture of the model from there. A view starts unticked: it is
+        /// added to a prompt, where a group of sketches is sent unless it is taken out.
+        /// </summary>
+        internal static void ToggleView(RhinoDoc doc, string key)
+        {
+            if (doc == null || string.IsNullOrEmpty(key)) return;
+            var state = Read(doc);
+            if (!state.Views.Remove(key)) state.Views.Add(key);
+            // Ticks of views that have since been deleted are not kept for ever.
+            state.Views.RemoveWhere(ticked => ticked != key && SketchController.NamedViewIndex(doc, ticked) < 0);
+            Save(doc, state);
+        }
+
         internal static void ToggleOption(RhinoDoc doc, bool context)
         {
             if (doc == null) return;
@@ -539,12 +559,16 @@ namespace RhinoSketchingTool
             Save(doc, state);
         }
 
-        /// <summary>The groups a prompt took along are turned off, and unticked for the agent.</summary>
-        internal static void HideUsedGroups(RhinoDoc doc, int[] sketches, int[] comments)
+        /// <summary>
+        /// The groups a prompt took along are turned off, and unticked for the agent. The
+        /// saved views it took along are unticked too: their pictures have gone.
+        /// </summary>
+        internal static void HideUsedGroups(RhinoDoc doc, int[] sketches, int[] comments, string[] views = null)
         {
             if (doc == null) return;
             var state = Read(doc);
             bool changed = false;
+            foreach (string view in views ?? new string[0]) changed |= state.Views.Remove(view);
             foreach (bool comment in new[] { false, true })
                 foreach (AnnotationGroup group in state.Groups(comment).Where(g => (g.Visible || g.Context) && (comment ? comments : sketches).Contains(g.Id)))
                 {

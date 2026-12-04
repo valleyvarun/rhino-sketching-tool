@@ -127,7 +127,7 @@ svg{ display:block; }
 .ag-file{ display:inline-flex; align-items:center; gap:5px; max-width:100%; padding:3px 4px 3px 7px; border-radius:7px; background:var(--well); font:500 11.5px var(--f-ui); color:var(--ink-2); }
 .ag-user .ag-file{ background:var(--surface); padding-right:7px; }
 .ag-file > svg{ width:12px; height:12px; flex:none; }
-.ag-file.sk > svg, .ag-file.cm > svg{ color:var(--accent); }
+.ag-file.sk > svg, .ag-file.cm > svg, .ag-file.vw > svg{ color:var(--accent); }
 .ag-file span{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:170px; }
 .ag-file button{ width:18px; height:18px; padding:0; border:0; border-radius:5px; background:transparent; color:var(--muted); display:grid; place-items:center; cursor:pointer; }
 .ag-file button:hover{ background:var(--press); color:var(--ink); }
@@ -319,6 +319,7 @@ var UI = {
   x:        SF('<path d="M7 7l10 10M17 7L7 17"/>'),
   pen:      SF('<path d="M15.6 4.4a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8L9.4 18.6 5 19.9l1.3-4.4z"/><path d="M13.6 6.4l4 4"/><path d="M2.5 21.3c2-1.4 3.6-1.4 5 0s3.2 1.4 5 0"/>'),
   bubble:   SF('<path d="M12 3.8a8.2 8.2 0 1 1-3.9 15.4l-4.3 1 1-4.2A8.2 8.2 0 0 1 12 3.8z"/><path d="M8.6 10.7h6.8"/><path d="M8.6 13.8h4.2"/>'),
+  camera:   SF('<path d="M4.6 7.8h2.6l1.6-2.3h6.4l1.6 2.3h2.6a1.6 1.6 0 0 1 1.6 1.6v8.1a1.6 1.6 0 0 1-1.6 1.6H4.6A1.6 1.6 0 0 1 3 17.5V9.4a1.6 1.6 0 0 1 1.6-1.6z"/><circle cx="12" cy="13.3" r="3.3"/>'),
   person:   SV('<circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 20c.9-3.6 3.7-5.4 7.2-5.4s6.3 1.8 7.2 5.4"/>'),
   folder:   SV('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.3h7a2 2 0 0 1 2 2v7.7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>'),
   term:     SV('<path d="M5 7l5 5-5 5M12.5 18H19"/>')
@@ -414,8 +415,8 @@ function blocksOf(){
 function chipsOf(e){
   return (e.chips || []).map(function(c){
     if (c.thumb) return '<span class="ag-thumb" title="' + esc(c.label) + '"><img src="' + esc(c.thumb) + '" alt=""></span>'; // an image: its thumbnail
-    var ic = c.kind === 'comment' ? UI.bubble : c.kind === 'sketch' ? UI.pen : UI.clip;
-    var cls = c.kind === 'comment' ? ' cm' : c.kind === 'sketch' ? ' sk' : '';
+    var ic = c.kind === 'comment' ? UI.bubble : c.kind === 'sketch' ? UI.pen : c.kind === 'view' ? UI.camera : UI.clip;
+    var cls = c.kind === 'comment' ? ' cm' : c.kind === 'sketch' ? ' sk' : c.kind === 'view' ? ' vw' : '';
     return '<span class="ag-file' + cls + '" title="' + esc(c.label) + '">' + ic + '<span>' + esc(c.label) + '</span></span>';
   });
 }
@@ -590,10 +591,11 @@ function render(){
   account.hidden = !acc;
   if (account.dataset.sig !== acc){ account.dataset.sig = acc; account.innerHTML = acc; }
 
-  // What goes with the next message: the groups showing in Layers, and attached files
-  var sk = S.contextSketchGroups || 0, cm = S.contextCommentGroups || 0, ctx = [];
-  if (sk) ctx.push('<span class="ag-chip" title="Sketch groups that are showing in Layers go with your message">' + UI.pen + '<span>' + plural(sk, 'sketch group') + '</span></span>');
-  if (cm) ctx.push('<span class="ag-chip" title="Comment groups that are showing in Layers go with your message">' + UI.bubble + '<span>' + plural(cm, 'comment group') + '</span></span>');
+  // What goes with the next message: the groups and saved views whose paper plane is on in Layers, and attached files
+  var sk = S.contextSketchGroups || 0, cm = S.contextCommentGroups || 0, vw = S.contextViews || 0, ctx = [];
+  if (sk) ctx.push('<span class="ag-chip" title="Sketch groups with a violet paper plane in Layers go with your message">' + UI.pen + '<span>' + plural(sk, 'sketch group') + '</span></span>');
+  if (cm) ctx.push('<span class="ag-chip" title="Comment groups with a violet paper plane in Layers go with your message">' + UI.bubble + '<span>' + plural(cm, 'comment group') + '</span></span>');
+  if (vw) ctx.push('<span class="ag-chip" title="Saved views with a violet paper plane in Layers go with your message, each with a picture of the model from there">' + UI.camera + '<span>' + plural(vw, 'saved view') + '</span></span>');
   var ctxHtml = ctx.join('');
   if ($('chatCtx').dataset.sig !== ctxHtml){ $('chatCtx').dataset.sig = ctxHtml; $('chatCtx').innerHTML = ctxHtml; }
   // An image shows as a small thumbnail; any other file by its name.

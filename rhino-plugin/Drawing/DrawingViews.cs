@@ -196,6 +196,35 @@ namespace RhinoSketchingTool
             return done;
         }
 
+        /// <summary>
+        /// Rename a saved view. Its key stays the same, and with it the sketches drawn over
+        /// the view and its tick for the agent. A name another view has gets a number.
+        /// </summary>
+        internal bool RenameView(string key, string name)
+        {
+            var doc = RhinoDoc.ActiveDoc;
+            int index = NamedViewIndex(doc, key);
+            name = (name ?? "").Trim();
+            if (index < 0 || name.Length == 0 || doc.NamedViews[index].Name == name) return false;
+            string chosen = name;
+            for (int number = 2, other; (other = doc.NamedViews.FindByName(chosen)) >= 0 && other != index; number++)
+                chosen = name + " (" + number + ")";
+            EndDrag();
+            uint undo = doc.BeginUndoRecord("Rename Crayon view");
+            bool done;
+            try { done = doc.NamedViews.Rename(index, chosen); }
+            finally { if (undo != 0) doc.EndUndoRecord(undo); }
+            Refresh();
+            return done;
+        }
+
+        /// <summary>The name of the saved view with this key. Null when there is none.</summary>
+        internal static string NamedViewName(RhinoDoc doc, string key)
+        {
+            int index = NamedViewIndex(doc, key);
+            return index < 0 ? null : doc.NamedViews[index].Name;
+        }
+
         // A binding distinguishes two saved views that happen to have identical cameras.
         // Camera matching also recognizes views restored from Rhino's own Named Views panel,
         // and reconstructs the binding after reopening a 3dm file. Native view GUIDs survive
@@ -209,10 +238,10 @@ namespace RhinoSketchingTool
         static readonly Dictionary<uint, Dictionary<Guid, ViewBinding>> viewBindings =
             new Dictionary<uint, Dictionary<Guid, ViewBinding>>();
 
-        static string NamedViewKey(ViewInfo info) => info.NamedViewId != Guid.Empty
+        internal static string NamedViewKey(ViewInfo info) => info.NamedViewId != Guid.Empty
             ? info.NamedViewId.ToString("D") : "name:" + info.Name;
 
-        static int NamedViewIndex(RhinoDoc doc, string key)
+        internal static int NamedViewIndex(RhinoDoc doc, string key)
         {
             if (doc == null || string.IsNullOrEmpty(key)) return -1;
             for (int i = 0; i < doc.NamedViews.Count; i++)

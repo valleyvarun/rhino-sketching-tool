@@ -2,6 +2,8 @@ Run `powershell -ExecutionPolicy Bypass -File tests/Geometry/run.ps1` from the r
 
 The checks cover noisy straight lines, ellipses in both drawing directions, rectangle closure/corners, and rejection of freehand waves, tiny gestures and coincident points.
 
+They also cover the grid that marks a picked drawing plane (`PlaneGridShape.cs`): that it is one closed polyline drawing every row and column, that the plane is read back from it after it has been moved, turned, scaled, stretched, mirrored or sheared, and that a grid squashed flat or with invalid points is refused.
+
 Native Rhino acceptance checks (require the rebuilt plugin in a test document):
 
 1. Capture view A, pick it in **Over view**, and draw. Orbit and verify that the sketch stays on its original plane in the model. Restore A and verify that it lines up with the original pen path.

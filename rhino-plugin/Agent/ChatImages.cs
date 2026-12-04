@@ -57,6 +57,30 @@ namespace RhinoSketchingTool
             return folder;
         }
 
+        /// <summary>
+        /// A new folder inside one of Crayon's own, named after the moment: for files made
+        /// for one prompt (the pictures of saved views), so that two prompts never share a
+        /// file. Those from more than two weeks ago are cleared away as a new one is made.
+        /// </summary>
+        public static string FolderForNow(string name)
+        {
+            string home = Folder(name);
+            try
+            {
+                foreach (string old in Directory.GetDirectories(home))
+                    if (Directory.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-KeptDays)) Directory.Delete(old, true);
+            }
+            catch (Exception)
+            {
+                // In use, or not ours to delete: left where it is.
+            }
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
+            string folder = Path.Combine(home, stamp);
+            for (int n = 2; Directory.Exists(folder); n++) folder = Path.Combine(home, stamp + "-" + n);
+            Directory.CreateDirectory(folder);
+            return folder;
+        }
+
         /// <summary>A picture from the clipboard, kept as a file: a PNG, made smaller (or a JPEG) if it would be over the limit for images.</summary>
         public static string Save(Eto.Drawing.Image image)
         {

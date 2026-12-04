@@ -199,8 +199,8 @@ main{ height:100%; }
 .lsec + .lsec{ margin-top:6px; padding-top:6px; border-top:1px solid var(--line); }
 .lrow{ position:relative; display:flex; align-items:center; gap:6px; height:32px; padding:0 6px 0 2px; border-radius:9px; color:var(--ink); font:500 12.5px var(--f-ui); cursor:pointer; transition:background var(--t-fast); }
 .lrow:hover{ background:var(--hover); }
-.lrow.picked{ background:var(--soft-sel); }
-.lrow.picked:hover{ background:var(--soft-sel-hover); }
+/* the group being drawn in, and the saved view the viewport is in: a violet outline, nothing more */
+.lrow.picked{ box-shadow:inset 0 0 0 1.5px var(--accent); }
 .lx{ width:24px; height:24px; flex:none; padding:0; border:0; border-radius:7px; background:transparent; color:var(--muted); display:grid; place-items:center; cursor:pointer; }
 .lx:hover{ background:var(--press); color:var(--ink); }
 .lx[aria-pressed="false"]{ color:var(--ink-2); }
@@ -222,22 +222,12 @@ main{ height:100%; }
 /* a sketch drawn over a saved view: a small camera after its name */
 .lrow .lv{ flex:none; display:grid; place-items:center; color:var(--muted); }
 .lrow .lv svg{ width:13px; height:13px; }
-/* the group new sketches go into: one per collection, like a radio button */
-/* a group's two marks: a checkbox = the group goes to the agent (any number);
-   a live tick, no box = the group you are drawing in (one per list) */
-/* a checkbox inside a row button keeps its full-size tick (the row's 15 px icon size is for icons) */
-.lx .ck svg{ width:25px; height:25px; }
-/* the live tick: centred in its own tile, violet on the group you are drawing in */
-.lx.gck{ transition:background var(--t-fast); }
-.lx.gck[aria-checked="true"]{ background:var(--accent-soft); }
-.lx.gck .lt{ width:19px; height:19px; overflow:visible; }
-.lx.gck .lt path{ fill:none; stroke:var(--accent); stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:34; stroke-dashoffset:34; }
-.lx.gck .lt .ck-a{ stroke-width:2.6; }
-.lx.gck .lt .ck-b{ stroke-width:1.2; opacity:.35; }
-.lx.gck[aria-checked="true"] .lt path{ stroke-dashoffset:0; }
-.lx.gck[aria-checked="false"]:hover .lt path{ stroke:var(--line-2); stroke-dashoffset:0; }
-.lx.gck .lt.anim-on .ck-a{ animation:ckDraw .34s var(--spring) both; }
-.lx.gck .lt.anim-on .ck-b{ animation:ckDraw .34s var(--spring) .07s both; }
+/* a paper plane on a group or a saved view: violet = it goes to the agent with the next message, grey = it stays */
+.lx.gai, .lx.gai:hover{ color:var(--muted); }
+.lx.gai[aria-pressed="true"], .lx.gai[aria-pressed="true"]:hover{ color:var(--accent); }
+.lx.gai[aria-pressed="true"] svg{ fill:color-mix(in srgb, var(--accent) 16%, transparent); }
+.lx.gai.sent svg{ animation:planeGo .36s var(--spring) both; }
+@keyframes planeGo{ 0%{ transform:none; } 45%{ transform:translate(3px,-3px) scale(1.08); } 100%{ transform:none; } }
 .lrow.item{ height:30px; padding-left:22px; font-weight:400; }
 .lrow.off .ln, .lrow.off .dot, .lrow.off .cnum, .lrow.off .lc{ opacity:.38; }
 /* deleted with one click: it fades at once, and is gone when Rhino has done it */
@@ -245,6 +235,9 @@ main{ height:100%; }
 .lrow input{ flex:1; min-width:0; font:inherit; color:var(--ink); border:0; outline:0; border-radius:6px; padding:3px 6px; background:var(--field); box-shadow:inset 0 0 0 1.5px var(--accent); }
 .lempty{ margin:0; padding:2px 10px 6px 50px; font-size:11.5px; color:var(--muted); }
 .lempty.top{ padding-left:32px; }
+/* a saved view: its camera (click = look through it) sits in the eye's column, so the paper planes line up with the groups' */
+.lrow .lsp{ width:14px; flex:none; }
+.lrow.vw.picked .lx.go{ color:var(--accent); }
 </style></head>
 <body data-mode="{{MODE}}">
 <div id="shell">
@@ -289,6 +282,10 @@ main{ height:100%; }
       <div class="ps" id="commentGroups"></div>
     </section>
     <section class="lsec cy-sec">
+      <div class="ph" role="button" tabindex="0" data-fold="views" aria-expanded="true"><span class="chev">CHEV</span><span class="pt">Views</span><span class="pm" id="viewMeta"></span><button type="button" class="lmore" data-act="viewNew" data-value="" title="Save the view you are looking through" aria-label="Save this view">PLUS</button></div>
+      <div class="ps" id="savedViews"></div>
+    </section>
+    <section class="lsec cy-sec">
       <div class="ph" role="button" tabindex="0" data-fold="agent" aria-expanded="true"><span class="chev">CHEV</span><span class="pt">Agent</span><span class="pm" id="agentMeta"></span></div>
       <div class="ps">
         <button type="button" class="cy-check" role="checkbox" aria-checked="true" data-check="newGroup"><i class="ck">TICK</i><span class="cy-lbl">New group after each prompt</span></button>
@@ -317,6 +314,7 @@ var IC={
   pressure:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 12 8.2-8.2a1.7 1.7 0 0 1 2.4 0l1.6 1.6a1.7 1.7 0 0 1 0 2.4L12 16l-5.4 1.4zM8 12l4 4"/><path fill="currentColor" stroke="none" d="M3 20c4-1.4 10-2 16-1.5 2.2.2 2.3 2.6-.2 2.6-5.8 0-10.3-1.2-15.8-1.1z"/></svg>',
   bubble:'<svg class="ic" viewBox="0 0 24 24" stroke-width="1.8"><path d="M12 3.8a8.2 8.2 0 1 1-3.9 15.4l-4.3 1 1-4.2A8.2 8.2 0 0 1 12 3.8z"/><path d="M8.6 10.7h6.8"/><path d="M8.6 13.8h4.2"/></svg>',
   view:'<svg class="ic" viewBox="0 0 24 24"><path d="M4.6 7.8h2.6l1.6-2.3h6.4l1.6 2.3h2.6a1.6 1.6 0 0 1 1.6 1.6v8.1a1.6 1.6 0 0 1-1.6 1.6H4.6A1.6 1.6 0 0 1 3 17.5V9.4a1.6 1.6 0 0 1 1.6-1.6z"/><circle cx="12" cy="13.3" r="3.3"/></svg>',
+  send:'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 3.2 14.4 20.6l-3.7-7.3-7.3-3.7z"/><path d="M20.8 3.2 10.7 13.3"/></svg>',
   tick:'<svg viewBox="0 0 24 24" aria-hidden="true"><path class="ck-a" d="M4.2 13.4c1.5 1 2.7 2.5 3.7 4.5.4.7 1 .7 1.3 0 2.4-5.3 6.3-10 11.9-13.9"/><path class="ck-b" d="M5 12.8c1.3 1.2 2.4 2.6 3.2 4.3 2.6-5.2 6.4-9.7 11.6-13.3"/></svg>'
 };
 document.querySelectorAll('.chev').forEach(function(e){if(e.textContent==='CHEV')e.innerHTML=IC.chev});
@@ -444,11 +442,14 @@ document.addEventListener('click',function(e){
 });
 $('wheel').addEventListener('input',function(){ S.color=this.value; renderSketch(true); post('color',this.value); });
 
-// The live tick: draws itself on the group you switch to; the others just let go.
-function setLive(btn,on){
-  var was=btn.getAttribute('aria-checked')==='true'; btn.setAttribute('aria-checked',String(!!on));
-  var lt=btn.querySelector('.lt'); if(!lt)return; lt.classList.remove('anim-on');
-  if(on&&!was){ void lt.getBoundingClientRect(); lt.classList.add('anim-on'); }
+// The paper plane of a group or a saved view: violet while it goes to the agent. It takes off as it is turned on.
+var GROUP_ON='Sent to the agent with your next message', GROUP_OFF='Not sent to the agent';
+function sendButton(act,key,on,name,onTitle,offTitle){
+  return '<button type="button" class="lx gai" data-act="'+act+'" data-value="'+key+'" aria-pressed="'+!!on+'" title="'+(on?onTitle:offTitle)+'" aria-label="Send '+name+' to the agent">'+IC.send+'</button>';
+}
+function setSend(btn,on){
+  btn.setAttribute('aria-pressed',String(!!on)); btn.classList.remove('sent');
+  if(on){ void btn.offsetWidth; btn.classList.add('sent'); }
 }
 function setCheck(btn,on,animate){
   var was=btn.getAttribute('aria-checked')==='true'; btn.setAttribute('aria-checked',String(!!on));
@@ -500,10 +501,9 @@ function groupRows(kind,groups,items){
     var row='<div class="lrow grp'+(g.active?' picked':'')+(open?'':' shut')+(g.visible?'':' off')+'" data-group="'+key+'" title="'+(g.active?'New '+(kind==='sketch'?'sketches':'comments')+' go here':'Click to draw new '+(kind==='sketch'?'sketches':'comments')+' into '+esc(g.name))+'">'+
       '<button type="button" class="chev" data-act="fold" data-value="'+key+'" aria-label="'+esc(g.name)+' contents" aria-expanded="'+open+'">'+IC.chev+'</button>'+
       eyeButton('groupVisible',key,g.visible,g.name)+
-      '<button type="button" class="lx gai" role="checkbox" data-act="groupContext" data-value="'+key+'" aria-checked="'+(g.context!==false)+'" title="'+(g.context!==false?'Sent to the agent with your next message':'Not sent to the agent')+'" aria-label="Send '+esc(g.name)+' to the agent"><i class="ck">'+IC.tick+'</i></button>'+
+      sendButton('groupContext',key,g.context!==false,esc(g.name),GROUP_ON,GROUP_OFF)+
       '<span class="ln" data-rename-group="'+key+'">'+esc(g.name)+'</span>'+
       '<span class="lc">'+members.length+'</span>'+
-      '<button type="button" class="lx gck" role="radio" data-act="groupActive" data-value="'+key+'" aria-checked="'+!!g.active+'" title="'+(g.active?'You are '+(kind==='sketch'?'sketching':'commenting')+' in this group':(kind==='sketch'?'Sketch':'Comment')+' in this group')+'" aria-label="'+(kind==='sketch'?'Sketch':'Comment')+' in '+esc(g.name)+'">'+IC.tick.replace('<svg ','<svg class="lt" ')+'</button>'+
       '<button type="button" class="lx" data-act="groupRenameStart" data-value="'+key+'" title="Rename group" aria-label="Rename '+esc(g.name)+'">'+IC.rename+'</button>'+
       '<button type="button" class="lx del" data-act="groupDelete" data-value="'+key+'" data-count="'+members.length+'" title="'+(members.length?'Delete this group and its '+members.length+' '+(kind==='sketch'?(members.length===1?'sketch':'sketches'):(members.length===1?'comment':'comments')):'Delete this group')+' (Undo in Rhino brings it back)" aria-label="Delete '+esc(g.name)+'">'+IC.trash+'</button></div>';
     if(!open)return row;
@@ -518,22 +518,40 @@ function groupRows(kind,groups,items){
   }else{ delete showAllGroups[kind]; }
   return rows+ungrouped.map(function(x){return itemRow(x,kind,true)}).join('');
 }
+// A saved view (a Rhino Named View): click it to look through it; its paper plane sends it to the agent.
+var VIEW_ON='Sent to the agent with your next message, with a picture of the model from here', VIEW_OFF='Not sent to the agent';
+function viewRows(views){
+  return views.map(function(v){
+    var key=esc(v.key), name=esc(v.name), on=v.context===true;
+    return '<div class="lrow vw'+(v.current?' picked':'')+'" data-view="'+key+'" title="'+(v.current?'The viewport is in this view':'Click to look through '+name)+'">'+
+      '<i class="lsp"></i>'+
+      '<button type="button" class="lx go" data-act="viewGo" data-value="'+key+'" title="Look through this view" aria-label="Look through '+name+'">'+IC.view+'</button>'+
+      sendButton('viewContext',key,on,name,VIEW_ON,VIEW_OFF)+
+      '<span class="ln" data-rename-view="'+key+'">'+name+'</span>'+
+      '<button type="button" class="lx" data-act="viewRenameStart" data-value="'+key+'" title="Rename view" aria-label="Rename '+name+'">'+IC.rename+'</button>'+
+      '<button type="button" class="lx del" data-act="viewDelete" data-value="'+key+'" title="Delete this saved view (Undo in Rhino brings it back)" aria-label="Delete '+name+'">'+IC.trash+'</button></div>';
+  }).join('');
+}
 function renderLayers(force){
   if(layersDocument!==S.documentId){
     layersDocument=S.documentId; openGroups.clear(); showAllGroups={}; force=true;
   }else if(document.activeElement&&document.activeElement.tagName==='INPUT'&&$('layers').contains(document.activeElement))return; // renaming
   // the groups are the document's own (sublayers in Rhino): none until something is drawn or + is pressed
-  var sg=S.sketchGroups||[], cg=S.commentGroups||[], sk=S.sketches||[], cm=S.comments||[];
-  var sig=JSON.stringify([sk,cm,sg,cg,S.newGroup,S.hideUsed]); if(sig===layersSig&&!force)return; layersSig=sig;
+  var sg=S.sketchGroups||[], cg=S.commentGroups||[], sk=S.sketches||[], cm=S.comments||[], vw=S.savedViews||[];
+  var sig=JSON.stringify([sk,cm,sg,cg,S.newGroup,S.hideUsed,vw]); if(sig===layersSig&&!force)return; layersSig=sig;
   $('sketchMeta').textContent=sk.length===1?'1 sketch':sk.length+' sketches';
   $('commentMeta').textContent=cm.length===1?'1 comment':cm.length+' comments';
   $('sketchGroups').innerHTML=groupRows('sketch',sg,sk)||'<p class="lempty top">No sketches yet. Draw one, or press + for a group.</p>';
   $('commentGroups').innerHTML=groupRows('comment',cg,cm)||'<p class="lempty top">No comments yet. Pin one, or press + for a group.</p>';
-  // the agent gets every ticked group, without the items whose own eye is off
+  $('viewMeta').textContent=vw.length===1?'1 view':vw.length+' views';
+  $('savedViews').innerHTML=viewRows(vw)||'<p class="lempty top">No saved views yet. Press + to save the one you are looking through.</p>';
+  // the agent gets every group whose paper plane is on, without the items whose own eye is off, and every such view
   var count=function(groups,items){return groups.filter(function(g){return g.context!==false&&items.some(function(x){return (x.group||1)===g.id&&x.ownVisible!==false})}).length};
-  var n=count(sg,sk)+count(cg,cm);
-  $('agentMeta').innerHTML=n?IC.loop+'<span>'+n+(n===1?' group':' groups')+'</span>':'';
-  $('agentMeta').title='Groups with the agent check on go to the agent with your next message';
+  var n=count(sg,sk)+count(cg,cm), nv=vw.filter(function(v){return v.context===true}).length, going=[];
+  if(n) going.push(n+(n===1?' group':' groups'));
+  if(nv) going.push(nv+(nv===1?' view':' views'));
+  $('agentMeta').innerHTML=going.length?IC.loop+'<span>'+going.join(', ')+'</span>':'';
+  $('agentMeta').title='Groups and saved views with a violet paper plane go to the agent with your next message';
   document.querySelectorAll('#layers [data-check]').forEach(function(k){setCheck(k,S[k.dataset.check]!==false,false)});
 }
 document.addEventListener('click',function(e){
@@ -549,13 +567,12 @@ document.addEventListener('click',function(e){
       document.querySelector('[data-act="'+action+'"][data-value="'+key+'"]').focus({preventScroll:true});
       return;
     }
-    if(b.dataset.act==='groupContext'){ var on=b.getAttribute('aria-checked')!=='true'; setCheck(b,on,true); b.title=on?'Sent to the agent with your next message':'Not sent to the agent'; post('groupContext',b.dataset.value); return; }
-    if(b.dataset.act==='groupActive'){ var kind=b.dataset.value.split(':')[0];
-      document.querySelectorAll('.lx.gck').forEach(function(t){ if(t.dataset.value.split(':')[0]===kind) setLive(t,t===b); });
-      document.querySelectorAll('.lrow.grp').forEach(function(r){ if(r.dataset.group.split(':')[0]===kind) r.classList.toggle('picked',r.dataset.group===b.dataset.value); });
-      post('groupActive',b.dataset.value); return; }
-    if(b.dataset.act==='groupRenameStart'){ var gl=b.closest('.lrow').querySelector('.ln'); if(gl)startRename(gl); return; }
-    if(b.dataset.act==='delete'||b.dataset.act==='groupDelete'){
+    if(b.dataset.act==='groupContext'||b.dataset.act==='viewContext'){
+      var ofView=b.dataset.act==='viewContext', send=b.getAttribute('aria-pressed')!=='true';
+      setSend(b,send); b.title=ofView?(send?VIEW_ON:VIEW_OFF):(send?GROUP_ON:GROUP_OFF); post(b.dataset.act,b.dataset.value); return; }
+    if(b.dataset.act==='groupRenameStart'||b.dataset.act==='viewRenameStart'){ var gl=b.closest('.lrow').querySelector('.ln'); if(gl)startRename(gl); return; }
+    if(b.dataset.act==='viewGo'){ lookThrough(b.closest('.lrow.vw')); return; }
+    if(b.dataset.act==='delete'||b.dataset.act==='groupDelete'||b.dataset.act==='viewDelete'){
       // One click deletes; Undo in Rhino brings it back. (Asking for a second click showed nothing
       // under the pointer, so the trash seemed to do nothing.) The rows below move up once this one
       // is gone: a second click already on its way must not take the next row with it.
@@ -569,16 +586,24 @@ document.addEventListener('click',function(e){
   }
   var g=e.target.closest('.lrow.grp');
   if(g&&!e.target.closest('input')){ var k=g.dataset.group; document.querySelectorAll('.lrow.grp').forEach(function(r){ if(r.dataset.group.split(':')[0]===k.split(':')[0]) r.classList.toggle('picked',r===g) }); post('groupActive',k); }
+  var vr=e.target.closest('.lrow.vw');
+  if(vr&&!e.target.closest('input')) lookThrough(vr);
 },true);
+// The viewport goes to a saved view: its row is marked at once, and Rhino confirms it.
+function lookThrough(row){
+  if(!row)return;
+  document.querySelectorAll('.lrow.vw').forEach(function(r){ r.classList.toggle('picked',r===row); });
+  post('viewGo',row.dataset.view);
+}
 document.addEventListener('dblclick',function(e){
   var ln=e.target.closest('#layers .ln'); if(ln)startRename(ln);
 });
 function startRename(ln){
-  var row=ln.closest('.lrow'), group=ln.dataset.renameGroup, item=row.dataset.kind==='sketch'?row.dataset.item:null;
-  if(!group&&!item)return;
+  var row=ln.closest('.lrow'), group=ln.dataset.renameGroup, view=ln.dataset.renameView, item=row.dataset.kind==='sketch'?row.dataset.item:null;
+  if(!group&&!item&&!view)return;
   var input=document.createElement('input'); input.value=ln.textContent; input.setAttribute('aria-label','Name'); ln.replaceWith(input); input.focus(); input.select();
   var done=false;
-  function finish(save){ if(done)return; done=true; var v=input.value.trim(); if(save&&v){ if(group)post('groupRename',group,{name:v}); else post('rename',item,{name:v}); } input.blur(); renderLayers(true); }
+  function finish(save){ if(done)return; done=true; var v=input.value.trim(); if(save&&v){ if(group)post('groupRename',group,{name:v}); else if(view)post('viewRename',view,{name:v}); else post('rename',item,{name:v}); } input.blur(); renderLayers(true); }
   input.addEventListener('keydown',function(ev){ if(ev.key==='Enter')finish(true); if(ev.key==='Escape')finish(false); ev.stopPropagation(); });
   input.addEventListener('blur',function(){finish(true)});
 }

@@ -368,6 +368,7 @@ namespace RhinoSketchingTool
         internal void Hover(RhinoView view, ScreenPoint point)
         {
             if (!active || view == null || Dragging) return;
+            HoverPlaneGrid(view, point); // the middle of a picked plane's grid: see PlaneGrid.cs
             Comment over = writing == null ? LabelAt(view, point) : null;
             Aim next = tool == SketchTool.Comment && over == null && writing == null ? AimAt(view, point) : null;
             Guid overId = over?.Id ?? Guid.Empty;
@@ -381,9 +382,10 @@ namespace RhinoSketchingTool
         /// <summary>The pointer has left the views, or is on the toolbar.</summary>
         internal void HoverEnd()
         {
-            if (aim == null && overComment == Guid.Empty) return;
+            if (aim == null && overComment == Guid.Empty && overPlaneGrid == Guid.Empty) return;
             aim = null;
             overComment = Guid.Empty;
+            overPlaneGrid = Guid.Empty;
             RhinoDoc.ActiveDoc?.Views.Redraw();
         }
 
@@ -622,7 +624,8 @@ namespace RhinoSketchingTool
 #endif
             double scale = Toolbar.Scale(view);
 
-            bool writingHere = writing != null && writingView != null && writingView.ActiveViewportID == e.Viewport.Id && writingView.Document == doc;
+            // (A picture being made for the agent shows the comments as they stand: not the one being typed, nor where the next would go.)
+            bool writingHere = !PicturingView && writing != null && writingView != null && writingView.ActiveViewportID == e.Viewport.Id && writingView.Document == doc;
             foreach (Comment comment in SceneOf(doc).Comments)
             {
                 if (!comment.Visible) continue;
@@ -647,7 +650,7 @@ namespace RhinoSketchingTool
 #endif
             }
 
-            if (active && tool == SketchTool.Comment && aim != null && aim.View == view.RuntimeSerialNumber && view.ActiveViewportID == e.Viewport.Id)
+            if (active && !PicturingView && tool == SketchTool.Comment && aim != null && aim.View == view.RuntimeSerialNumber && view.ActiveViewportID == e.Viewport.Id)
             {
                 LabelPicture ghost = GhostFor(aim.Sketch != Guid.Empty, aim.Chip, scale);
                 e.Display.DrawBitmap(ghost.Bitmap, (int)Math.Round(aim.Screen.X - ghost.AnchorX * scale), (int)Math.Round(aim.Screen.Y - ghost.AnchorY * scale));

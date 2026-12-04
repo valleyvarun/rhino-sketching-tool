@@ -145,6 +145,17 @@ namespace RhinoSketchingTool
             state["activeOnly"] = groups.ActiveOnly;
             state["newGroup"] = groups.NewGroup;
             state["hideUsed"] = groups.HideUsed;
+            // The saved views are Rhino's Named Views, read from the document each time too:
+            // which of them are ticked for the agent, and which one the active viewport is in.
+            var savedViews = new List<object>();
+            string current = SketchController.ViewKeyFor(doc, doc.Views.ActiveView?.ActiveViewport);
+            for (int i = 0; i < doc.NamedViews.Count; i++)
+            {
+                string key = SketchController.NamedViewKey(doc.NamedViews[i]);
+                savedViews.Add(new JsonMap { ["key"] = key, ["name"] = doc.NamedViews[i].Name ?? "",
+                    ["context"] = groups.Views.Contains(key), ["current"] = key == current });
+            }
+            state["savedViews"] = savedViews;
             int number = 0;
             foreach (RhinoObject obj in SketchController.StrokeObjects(doc))
             {
@@ -219,6 +230,19 @@ namespace RhinoSketchingTool
                     else if (type == "groupContext") AnnotationGroups.ToggleContext(RhinoDoc.ActiveDoc, comment, group);
                     else AnnotationGroups.Rename(RhinoDoc.ActiveDoc, comment, group, Json.Text(action.At("name")));
                 }
+                return;
+            }
+            // A saved view in Layers, by its key: go to it, tick it for the agent, rename or delete it.
+            if (type == "viewNew") { controller.CaptureView(); return; }
+            if (type == "viewGo" || type == "viewContext" || type == "viewRename" || type == "viewDelete")
+            {
+                RhinoDoc doc = RhinoDoc.ActiveDoc;
+                string name = SketchController.NamedViewName(doc, value);
+                if (name == null) return; // gone since the page was told of it
+                if (type == "viewGo") controller.RestoreView(name);
+                else if (type == "viewContext") AnnotationGroups.ToggleView(doc, value);
+                else if (type == "viewRename") controller.RenameView(value, Json.Text(action.At("name")));
+                else controller.DeleteView(name);
                 return;
             }
             if (type == "tool" && int.TryParse(value, out int tool) && Enum.IsDefined(typeof(SketchTool), tool)) controller.Tool = (SketchTool)tool;
