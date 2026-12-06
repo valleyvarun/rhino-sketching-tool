@@ -19,11 +19,33 @@ async function showReleaseVersion() {
 
 showReleaseVersion();
 
+const downloadsApi = "https://ceejkfaygodqzzxcvwkk.supabase.co/rest/v1";
+const downloadsKey = "sb_publishable_KsNEFYPZZAjv_PydecVitw_Mrn0UWdm";
+let countRequest = 0;
+
+async function showDownloadCount() {
+  const label = document.querySelector(".download-count");
+  const request = ++countRequest;
+  try {
+    const response = await fetch(downloadsApi + "/rpc/crayon_download_total", {
+      headers: { apikey: downloadsKey },
+      cache: "no-store",
+    });
+    if (!response.ok) return;
+    const count = await response.json();
+    if (!Number.isSafeInteger(count) || count < 0 || request !== countRequest) return;
+    label.textContent = `${count.toLocaleString()} ${count === 1 ? "download" : "downloads"} so far`;
+    label.hidden = false;
+  } catch {
+    // Keep the last known total if the tracker is unavailable.
+  }
+}
+
 function recordDownload() {
-  fetch("https://ceejkfaygodqzzxcvwkk.supabase.co/rest/v1/downloads", {
+  fetch(downloadsApi + "/downloads", {
     method: "POST",
     headers: {
-      apikey: "sb_publishable_KsNEFYPZZAjv_PydecVitw_Mrn0UWdm",
+      apikey: downloadsKey,
       "Content-Type": "application/json",
       Prefer: "return=minimal",
     },
@@ -31,7 +53,8 @@ function recordDownload() {
     credentials: "omit",
     keepalive: true,
   }).then((response) => {
-    if (!response.ok) console.warn("Download tracking returned HTTP", response.status);
+    if (response.ok) showDownloadCount();
+    else console.warn("Download tracking returned HTTP", response.status);
   }).catch(() => console.warn("Download tracking could not reach Supabase."));
 }
 
@@ -53,6 +76,7 @@ document.querySelectorAll("video[data-playback-rate]").forEach((video) => {
 });
 const slideObserver = new IntersectionObserver((entries) => {
   for (const entry of entries) {
+    if (entry.isIntersecting && entry.target.classList.contains("download-slide")) showDownloadCount();
     for (const video of entry.target.querySelectorAll("video")) {
       if (entry.isIntersecting) {
         video.play().catch(() => {
