@@ -52,8 +52,14 @@ doc = None
 try:
     write("Rhino process " + str(System.Diagnostics.Process.GetCurrentProcess().Id))
     staged = os.path.join(root, "rhino-plugin", "bin", "Validation", "RhinoSketchingTool.rhp")
-    assembly = Assembly.LoadFile(staged)
-    check(os.path.normcase(assembly.Location) == os.path.normcase(staged), "Testing the staged Crayon assembly")
+    # Exercise the actual installed package when Rhino already loaded Crayon. Loading
+    # a second copy from bin would let this test pass even with an outdated installer.
+    plugin = Rhino.PlugIns.PlugIn.Find(System.Guid("299a696b-aeb1-4c25-bd67-f6c04f5bed05"))
+    assembly = plugin.GetType().Assembly if plugin is not None else Assembly.LoadFile(staged)
+    note("Crayon assembly", assembly.Location)
+    with open(assembly.Location, "rb") as loaded, open(staged, "rb") as built:
+        if not check(loaded.read() == built.read(), "Loaded Crayon matches the staged build"):
+            raise Exception("Reinstall the staged build before testing the package")
 
     def typ(name):
         return assembly.GetType("RhinoSketchingTool." + name, True)
@@ -78,6 +84,10 @@ try:
 
     def prop(obj, name):
         return obj.GetType().GetProperty(name, flags).GetValue(obj, None)
+
+    def add_file(files, item):
+        # IronPython hides List<T>.Add when T is internal to the plug-in.
+        files.GetType().GetMethod("Add").Invoke(files, System.Array[System.Object]([item]))
 
     def snapshot():
         return static("DrawingContext", "Capture", doc)
@@ -122,7 +132,7 @@ try:
             setfield(mark, "Object", on_object)
         held = field(mark, "Files")
         for item in files:
-            held.Add(item)
+            add_file(held, item)
         return mark
 
     def comment(number, at, text, files, on_object=None):
@@ -197,8 +207,8 @@ try:
 
     offered = call("ReadFiles", Rhino.DocObjects.ObjectAttributes())  # an empty list of the right kind
     for n in range(5):
-        offered.Add(call("FileFrom", brief))
-    check(call("Room", System.Int32(6), offered).Count == 2, "A comment that has six files takes two of five more: eight at most")
+        add_file(offered, call("FileFrom", brief))
+    check(prop(call("Room", System.Int32(6), offered), "Count") == 2, "A comment that has six files takes two of five more: eight at most")
 
     # ------------------------------------------------------------ kept on the comment
     write("-- kept on the comment's object")
@@ -222,11 +232,11 @@ try:
     typed(new_mark(3, Point3d(0, 0, 10), []), "")
     check(find(3) is None, "A comment with neither is not")
     scene = [c for c in call("ReadComments", doc) if field(c, "Number") == 1][0]
-    field(scene, "Files").Add(call("FileFrom", large))
+    add_file(field(scene, "Files"), call("FileFrom", large))
     typed(scene, None)
     check(len(names(first)) == 1, "Esc leaves a comment that was there with the files it had")
     scene = [c for c in call("ReadComments", doc) if field(c, "Number") == 1][0]
-    field(scene, "Files").Add(call("FileFrom", large))
+    add_file(field(scene, "Files"), call("FileFrom", large))
     typed(scene, "Look at this corner")
     check(names(first) == ["comment-file-small.png", "comment-file-large.png"], "Return keeps a file given while typing, though the words are the same")
     check(prop([c for c in call("ReadComments", doc) if field(c, "Number") == 1][0], "Picture") is None and
@@ -234,7 +244,7 @@ try:
           "Two files, or a file that is not a picture, show as chips, not as a thumbnail")
 
     more = carried(first)
-    more.Add(call("FileFrom", brief))
+    add_file(more, call("FileFrom", brief))
     call("StoreFiles", doc, first, more)
     check(names(first) == ["comment-file-small.png", "comment-file-large.png", "comment-file-brief.txt"], "Files are added to a comment that is there")
     call("RemoveFile", doc, first, small_id)
@@ -263,7 +273,7 @@ try:
           prop(before[0], "IsPicture"), "Its one picture is still read")
     check(len(call("StoredBytes", doc, legacy, "abc123def456")) == os.path.getsize(small), "... from where it was kept")
     more = carried(legacy)
-    more.Add(call("FileFrom", brief))
+    add_file(more, call("FileFrom", brief))
     call("StoreFiles", doc, legacy, more)
     after = attributes_of(legacy)
     check(after.GetUserString("SketchingTool.CommentImage") is None and after.GetUserString("SketchingTool.CommentImageData") is None and

@@ -11,7 +11,12 @@ async function showReleaseVersion() {
     const display = "v" + version.replace(/^(\d+\.\d+)\.0$/, "$1");
     label.textContent = display;
     label.hidden = false;
-    label.closest("a").setAttribute("aria-label", `Download Crayon ${display} for Windows`);
+    const link = label.closest("a");
+    link.setAttribute("aria-label", `Download Crayon ${display} for Windows`);
+    // Keep the filename stable, but don't reuse a cached installer across releases.
+    const download = new URL(link.href);
+    download.searchParams.set("v", version);
+    link.href = download.href;
   } catch {
     // The download stays available when the release file cannot be loaded.
   }

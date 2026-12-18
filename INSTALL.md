@@ -22,6 +22,9 @@ Publisher signing, Mac verification and build instructions are in the [Mac guide
 
 ## What to try
 
+- **Comments** lets you attach up to eight files. Use the paperclip in the text box
+  (Attach on Mac), or hover over an existing comment with the Comments tool active
+  and click its paperclip. On Windows you can also paste files with Ctrl+V.
 - **Pen** option row: *Object | Plane | 3D cursor*. With Plane, **Pick a face** then click an
   object's face to draw on it (the violet *On a face* chip's x goes back to the construction
   plane). With 3D cursor, **Place cursor** then click where it should go.
@@ -40,14 +43,15 @@ To change the release, edit the major.minor.patch number in the file below and r
 ```powershell
 .\wizard\scripts\Build.ps1                 # plug-in + installer -> wizard/dist/CrayonSetup.exe
 .\mac\scripts\Build.ps1                    # Mac plug-in + installer -> mac/dist/CrayonSetup.pkg
+powershell.exe -NoProfile -File .\tests\verify-release.ps1  # check both downloads and checksums
 .\rhino-plugin\scripts\Install-Package.ps1 # or: install the current build as a Rhino package (Rhino closed)
 ```
 
-Checks: `node rhino-plugin/scripts/verify-ui.mjs`, the Rhino scripts in `tests/Native`
-(see its README), and `tests/chat-protocol`. Run the `tests/Native` scripts **before**
-installing: they load the plug-in from the build folder, and Rhino then treats an installed
-Crayon package as inactive and removes it. (With a package already loaded, Rhino refuses the
-build instead: "ID already in use".) Whatever state the tests leave, running setup or
-`Install-Package.ps1` again replaces it.
+The [comment attachment test](tests/Native/README.md) can run after installation. It
+checks the copy Rhino loaded against the staged build. Run the other native tests
+**before installing**. They load the plug-in from the build folder, which can cause Rhino
+to remove an installed package or refuse to load the build. Running setup or
+`Install-Package.ps1` again restores the package. Other checks include
+`node rhino-plugin/scripts/verify-ui.mjs` and `tests/chat-protocol`.
 
 Branched from `main` at `2edd6a6`; `main`'s later toolbar commits are not merged here.

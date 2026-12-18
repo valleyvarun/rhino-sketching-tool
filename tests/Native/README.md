@@ -73,8 +73,9 @@ failed check does not stop the ones after it. Results go to `bin/saved-views.log
 the pictures beside it. Written on 2026-12-04 and not yet run.
 
 `comment_files_in_rhino.py` covers the files a comment carries
-(`rhino-plugin/Drawing/CommentFiles.cs`). It loads the staged build and is launched the
-same way:
+(`rhino-plugin/Drawing/CommentFiles.cs`). If Rhino has loaded Crayon, the test checks
+that the loaded plug-in matches the staged build byte for byte and exercises that
+copy. Otherwise it loads the staged build. The log records the path tested.
 
 ```powershell
 Start-Process 'C:\Program Files\Rhino 8\System\Rhino.exe' -WindowStyle Hidden -ArgumentList '/scheme=CrayonValidation /nosplash /notemplate /runscript="_-RunPythonScript C:\rhino-sketching-tool\tests\Native\comment_files_in_rhino.py _Enter _-Exit _Enter"'
@@ -96,7 +97,7 @@ clicks on the chips, are not covered: a script cannot type or click for the user
 labels and that box look is drawn outside Rhino by `mac/tests/Drawing` (`comment-labels`).
 It makes no model requests. Results go to
 `bin/comment-files.log`, with a picture of the viewport (`comment-files-viewport.png`)
-beside it. Written on 2026-12-04 and not yet run.
+beside it. All 55 checks passed with the installed Windows 0.4.0 package on 2026-12-18.
 # RhinoMCP integration
 
 Run `mcp_in_rhino.py` in a **new, blank** Rhino process with `/scheme=CrayonValidation
