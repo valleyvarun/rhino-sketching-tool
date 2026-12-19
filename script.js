@@ -17,8 +17,16 @@ async function showReleaseVersion() {
     const download = new URL(link.href);
     download.searchParams.set("v", version);
     link.href = download.href;
+
+    // A rebuilt installer can keep its release number. Use its checksum to distinguish builds.
+    const checksum = await fetch("wizard/dist/CrayonSetup.sha256", { cache: "no-cache" });
+    if (!checksum.ok) return;
+    const match = (await checksum.text()).trim().match(/^([a-f0-9]{64})[ \t]+CrayonSetup\.exe$/i);
+    if (!match) return;
+    download.searchParams.set("build", match[1].slice(0, 16).toLowerCase());
+    link.href = download.href;
   } catch {
-    // The download stays available when the release file cannot be loaded.
+    // Keep the original link or the versioned link if either metadata request fails.
   }
 }
 

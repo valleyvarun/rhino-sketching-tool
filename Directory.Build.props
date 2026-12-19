@@ -3,4 +3,13 @@
     <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)release.version.txt').Trim())</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
+  <Target Name="CheckCrayonVersion" BeforeTargets="PrepareForBuild" DependsOnTargets="GetAssemblyVersion">
+    <!-- Read the expected value independently of command-line property overrides. -->
+    <ReadLinesFromFile File="$(MSBuildThisFileDirectory)release.version.txt">
+      <Output TaskParameter="Lines" ItemName="CrayonRelease" />
+    </ReadLinesFromFile>
+    <Error Condition="'$(Version)' != '@(CrayonRelease)' or '$(InformationalVersion)' != '@(CrayonRelease)' or
+                      '$(AssemblyVersion)' != '@(CrayonRelease).0' or '$(FileVersion)' != '@(CrayonRelease).0'"
+           Text="All Crayon projects must use @(CrayonRelease) from release.version.txt." />
+  </Target>
 </Project>

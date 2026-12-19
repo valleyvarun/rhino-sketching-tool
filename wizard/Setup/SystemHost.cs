@@ -21,17 +21,31 @@ namespace CrayonSetup
         public readonly string Log;
         readonly CrayonPackage package;
         string Yak => Path.Combine(Path.GetDirectoryName(Rhino), "Yak.exe");
+        internal static (string Version, string Hash) PackageInfo => ParsePackageInfo(ResourceText("package-info.txt"));
+        internal static (string Version, string Hash) ParsePackageInfo(string text)
+        {
+            var setup = typeof(SystemHost).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+            using (var reader = new StringReader(text))
+            {
+                string version = reader.ReadLine(), hash = reader.ReadLine();
+                if (string.IsNullOrWhiteSpace(version) || version != setup?.InformationalVersion ||
+                    !System.Text.RegularExpressions.Regex.IsMatch(hash ?? "", @"\A[0-9A-F]{64}\z"))
+                    throw new InvalidOperationException("The bundled package details do not match Crayon Setup. Download the latest installer.");
+                return (version, hash);
+            }
+        }
         public SystemHost(string rhino)
         {
+            // Reject a stale payload before setup can install any dependencies.
+            var info = PackageInfo;
             Rhino = rhino;
             Work = Path.Combine(Path.GetTempPath(), "CrayonSetup-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Work);
             string logRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Crayon", "Setup", "Logs");
             Directory.CreateDirectory(logRoot);
             Log = Path.Combine(logRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".log");
-            var info = ResourceText("package-info.txt").Split(new[] {'\r','\n'}, StringSplitOptions.RemoveEmptyEntries);
             string packageRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "McNeel", "Rhinoceros", "packages", "8.0");
-            package = new CrayonPackage(packageRoot, CrayonPackage.Rhino8, info[0], info[1], text => File.AppendAllText(Log, text + "\r\n"));
+            package = new CrayonPackage(packageRoot, CrayonPackage.Rhino8, info.Version, info.Hash, text => File.AppendAllText(Log, text + "\r\n"));
         }
         public static string FindRhino()
         {

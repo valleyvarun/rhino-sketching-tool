@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -9,8 +10,11 @@ using Microsoft.Win32;
 // Nothing here touches Rhino's real packages or its real plug-in registrations.
 static class PackageTests
 {
-    const string Version = "1.2.3";
-    static readonly byte[] NewPlugin = Enumerable.Range(0, 4096).Select(i => (byte)(i * 7)).ToArray();
+    // Use this small assembly as a real versioned file for the synthetic packages.
+    static readonly string Fixture = typeof(PackageTests).Assembly.Location;
+    static readonly string Version = FileVersionInfo.GetVersionInfo(Fixture).ProductVersion;
+    static readonly byte[] NewPlugin = File.ReadAllBytes(Fixture);
+    const string Previous = "0.0.0-old";
     static string scratch, rhinoKey, hash;
     static int scenario;
     // The two places Rhino keeps what it knows about the plug-in, under the scratch key.
@@ -22,11 +26,15 @@ static class PackageTests
         scratch = Path.Combine(Path.GetTempPath(), "CrayonSetupTests-" + Guid.NewGuid().ToString("N"));
         string registryScratch = @"Software\CrayonSetupTests-" + Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(scratch);
-        string reference = Path.Combine(scratch, "reference.rhp");
-        File.WriteAllBytes(reference, NewPlugin);
-        hash = CrayonPackage.Hash(reference);
+        hash = CrayonPackage.Hash(Fixture);
         try
         {
+            var release = SystemHost.PackageInfo;
+            check(Throws(() => SystemHost.ParsePackageInfo(Previous + "\n" + release.Hash)),
+                "Setup rejects a different release in package-info.txt before preparing dependencies");
+            check(Throws(() => SystemHost.ParsePackageInfo(release.Version + "\n")),
+                "Setup rejects missing package hash metadata");
+
             // 1. A computer that never had Crayon.
             var p = Fresh(registryScratch, out string root);
             p.Install(Payload);
@@ -36,7 +44,7 @@ static class PackageTests
 
             // 2. An older version, which Rhino has loaded before.
             p = Fresh(registryScratch, out root);
-            Register(Existing(root, "0.9.0", "old", active: true));
+            Register(Existing(root, Previous, "old", active: true));
             p.Install(Payload);
             check(p.Problem() == null && Folders(root).SequenceEqual(new[] { Version }), "An older version is replaced and removed");
             check(Same(Registered(), p.Plugin), "Rhino's registration follows the new version");
@@ -72,7 +80,7 @@ static class PackageTests
             string elsewhere = Path.Combine(scratch, "dev-build", CrayonPackage.PluginFile);
             Directory.CreateDirectory(Path.GetDirectoryName(elsewhere)); File.WriteAllText(elsewhere, "developer build");
             Register(elsewhere);
-            Existing(root, "0.9.0", "old", active: true);
+            Existing(root, Previous, "old", active: true);
             p.Install(Payload);
             check(p.Problem() == null && Same(Registered(), p.Plugin), "A Crayon registered from another folder gives way to the package");
             check(File.Exists(elsewhere), "The other folder's file is left alone");
@@ -81,7 +89,7 @@ static class PackageTests
 
             // 7b. Rhino was told never to load Crayon (what it records is "2", as text).
             p = Fresh(registryScratch, out root);
-            Register(Existing(root, "0.9.0", "old", active: true));
+            Register(Existing(root, Previous, "old", active: true));
             using (var key = Registry.CurrentUser.CreateSubKey(Options)) key.SetValue("LoadProtection", "2");
             p.Install(Payload);
             check(Protection() == null && p.Problem() == null, "A Crayon that Rhino was told never to load is loaded again");
@@ -99,7 +107,7 @@ static class PackageTests
 
             // 7d. A registration left by an early build that loaded on demand.
             p = Fresh(registryScratch, out root);
-            Register(Existing(root, "0.9.0", "old", active: true));
+            Register(Existing(root, Previous, "old", active: true));
             using (var key = Registry.CurrentUser.OpenSubKey(Registration, true)) key.SetValue("LoadMode", 2, RegistryValueKind.DWord);
             p.Install(Payload);
             using (var key = Registry.CurrentUser.OpenSubKey(Registration))
@@ -107,7 +115,7 @@ static class PackageTests
 
             // 8. A stale version that cannot be deleted right now does not stop the install.
             p = Fresh(registryScratch, out root);
-            string stale = Existing(root, "0.9.0", "old", active: true);
+            string stale = Existing(root, Previous, "old", active: true);
             using (File.Open(stale, FileMode.Open, FileAccess.Read, FileShare.None))
             {
                 p.Install(Payload);
@@ -132,14 +140,23 @@ static class PackageTests
 
             // 10. A damaged download never replaces a working Crayon.
             p = Fresh(registryScratch, out root);
-            string working = Existing(root, "0.9.0", "working", active: true);
+            string working = Existing(root, Previous, "working", active: true);
+            Register(working);
+            bool StillActive() => File.ReadAllText(working) == "working" && File.ReadAllText(Manifest(root)).Trim() == Previous &&
+                Folders(root).SequenceEqual(new[] { Previous }) && Same(Registered(), working);
             bool damaged = false;
             try { p.Install(() => Package(new byte[] { 1, 2, 3 })); } catch (InvalidOperationException) { damaged = true; }
-            check(damaged && File.ReadAllText(working) == "working" && File.ReadAllText(Manifest(root)).Trim() == "0.9.0" && Folders(root).SequenceEqual(new[] { "0.9.0" }),
-                "A damaged setup leaves the installed Crayon untouched");
+            check(damaged && StillActive(), "A damaged setup leaves the installed Crayon untouched");
             bool escaped = false;
             try { p.Install(() => Package(NewPlugin, "../outside.txt")); } catch (InvalidOperationException) { escaped = true; }
-            check(escaped && !File.Exists(Path.Combine(root, CrayonPackage.Name, "outside.txt")) && Folders(root).SequenceEqual(new[] { "0.9.0" }), "A package cannot write outside its own folder");
+            check(escaped && !File.Exists(Path.Combine(root, CrayonPackage.Name, "outside.txt")) && StillActive(), "A package cannot write outside its own folder");
+
+            // A matching hash alone cannot detect a stale Yak manifest or assembly.
+            check(Throws(() => p.Install(() => Package(NewPlugin, manifestVersion: Previous))) && StillActive(),
+                "A stale Yak manifest leaves the installed Crayon untouched");
+            var sameVersion = new CrayonPackage(root, rhinoKey, Previous, hash);
+            check(Throws(() => sameVersion.Install(() => Package(NewPlugin, manifestVersion: Previous))) && StillActive(),
+                "A mismatched plug-in product version cannot replace an active package even with a matching manifest and hash");
 
             // 11. Verification notices anything that would make Rhino load something else.
             p = Fresh(registryScratch, out root);
@@ -147,7 +164,7 @@ static class PackageTests
             File.WriteAllText(p.Plugin, "tampered");
             check(Throws(p.Verify), "Verification fails when the installed plug-in has other contents");
             p.Install(Payload);
-            File.WriteAllText(Manifest(root), "0.9.0\n");
+            File.WriteAllText(Manifest(root), Previous + "\n");
             check(Throws(p.Verify), "Verification fails when another version is the active one");
             p.Install(Payload);
             Register(elsewhere);
@@ -159,19 +176,18 @@ static class PackageTests
             check(!Throws(p.Verify), "Verification passes after a clean install");
 
             // Exercise the actual release payload over the last timestamped public package.
-            var release = SystemHost.ResourceText("package-info.txt").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            p = Fresh(registryScratch, out root, release[0], release[1]);
+            p = Fresh(registryScratch, out root, release.Version, release.Hash);
             Register(Existing(root, "1.0.0-dev.20261119053641", "previous public release", active: true));
             p.Install(() => SystemHost.Resource("plugin.yak"));
             p.Verify();
-            check(Folders(root).SequenceEqual(new[] { release[0] }) && Same(Registered(), p.Plugin),
+            check(Folders(root).SequenceEqual(new[] { release.Version }) && Same(Registered(), p.Plugin),
                 "The shipped payload takes over the previous public release's active folder and registration");
             var setup = typeof(CrayonPackage).Assembly;
             var pluginVersion = System.Reflection.AssemblyName.GetAssemblyName(p.Plugin).Version;
             var yaml = File.ReadAllLines(Path.Combine(Path.GetDirectoryName(p.Plugin), "manifest.yml"));
-            check(yaml.Contains("version: " + release[0]) && pluginVersion == setup.GetName().Version &&
-                System.Diagnostics.FileVersionInfo.GetVersionInfo(setup.Location).ProductVersion == release[0] &&
-                System.Diagnostics.FileVersionInfo.GetVersionInfo(p.Plugin).ProductVersion == release[0],
+            check(yaml.Contains("version: " + release.Version) && pluginVersion == setup.GetName().Version &&
+                FileVersionInfo.GetVersionInfo(setup.Location).ProductVersion == release.Version &&
+                FileVersionInfo.GetVersionInfo(p.Plugin).ProductVersion == release.Version,
                 "Setup, its Yak manifest and the installed Rhino assembly identify the same release");
         }
         finally
@@ -182,21 +198,21 @@ static class PackageTests
     }
 
     // Each scenario gets its own empty package folder and its own empty registry key.
-    static CrayonPackage Fresh(string registryScratch, out string root, string version = Version, string expectedHash = null)
+    static CrayonPackage Fresh(string registryScratch, out string root, string version = null, string expectedHash = null)
     {
         scenario++;
         root = Path.Combine(scratch, "packages-" + scenario);
         Directory.CreateDirectory(root);
         rhinoKey = registryScratch + @"\Rhino-" + scenario;
-        return new CrayonPackage(root, rhinoKey, version, expectedHash ?? hash);
+        return new CrayonPackage(root, rhinoKey, version ?? Version, expectedHash ?? hash);
     }
     static Stream Payload() => Package(NewPlugin);
-    static Stream Package(byte[] plugin, string extraEntry = null)
+    static Stream Package(byte[] plugin, string extraEntry = null, string manifestVersion = null)
     {
         var memory = new MemoryStream();
         using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, true))
         {
-            Add(zip, "manifest.yml", System.Text.Encoding.UTF8.GetBytes("name: crayon-rhino\nversion: " + Version + "\n"));
+            Add(zip, "manifest.yml", System.Text.Encoding.UTF8.GetBytes("name: crayon-rhino\nversion: " + (manifestVersion ?? Version) + "\n"));
             Add(zip, "crayon-mark.png", new byte[] { 0x89, 0x50, 0x4E, 0x47 });
             Add(zip, CrayonPackage.PluginFile, plugin);
             if (extraEntry != null) Add(zip, extraEntry, new byte[] { 1 });

@@ -1,6 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using Microsoft.Win32;
@@ -73,6 +75,8 @@ namespace CrayonSetup
                 string unpacked = Path.Combine(incoming, PluginFile);
                 if (!File.Exists(unpacked) || Hash(unpacked) != hash)
                     throw new InvalidOperationException("This copy of Crayon Setup is damaged. Download it again.");
+                if (!MatchesManifest(Path.Combine(incoming, "manifest.yml")) || FileVersionInfo.GetVersionInfo(unpacked).ProductVersion != version)
+                    throw new InvalidOperationException("The bundled Rhino package does not match Crayon Setup " + version + ". Download the latest installer.");
 
                 bool sameVersion = Directory.Exists(VersionFolder);
                 if (sameVersion)
@@ -116,6 +120,16 @@ namespace CrayonSetup
             }
             Register();
             log("Crayon " + version + " is installed: " + Plugin);
+        }
+
+        bool MatchesManifest(string path)
+        {
+            if (!File.Exists(path)) return false;
+            // Our Yak build writes exactly one plain, top-level line for each of these fields.
+            var lines = File.ReadAllLines(path);
+            bool Matches(string key, string value) => lines.Where(line => line.StartsWith(key + ":", StringComparison.Ordinal))
+                .SequenceEqual(new[] { key + ": " + value });
+            return Matches("name", Name) && Matches("version", version);
         }
 
         /// <summary>

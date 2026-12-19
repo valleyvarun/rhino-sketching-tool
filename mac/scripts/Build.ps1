@@ -1,7 +1,7 @@
 # Builds mac/dist/CrayonSetup.pkg. On macOS use PowerShell 7, Rhino 8 and a .NET SDK.
 # On Windows, the system bsdtar writes the same flat product archive and script permissions.
+[CmdletBinding()]
 param(
-    [string]$Version,
     [string]$YakPath,
     [string]$InstallerIdentity,
     [string]$NotaryProfile
@@ -9,8 +9,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $macRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $repoRoot = Split-Path $macRoot
-if (!$Version) { $Version = [IO.File]::ReadAllText((Join-Path $repoRoot 'release.version.txt')).Trim() }
-if ($Version -notmatch '^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?$') { throw 'Use a semantic version in major.minor.patch format.' }
+. (Join-Path $repoRoot 'scripts/CrayonRelease.ps1')
+$Version = Get-CrayonVersion
+$sourceHash = Get-CrayonSourceHash mac
 $displayVersion = 'v' + ($Version -replace '^(\d+\.\d+)\.0$', '$1')
 $onWindows = $env:OS -eq 'Windows_NT'
 if (!$onWindows -and !(Test-Path '/usr/bin/productbuild')) { throw 'Build the installer on Windows or macOS.' }
@@ -43,7 +44,7 @@ $YakPath = (Resolve-Path -LiteralPath $YakPath).Path
 # Build the plug-in and the Mac distribution of its Rhino package.
 $project = Join-Path $macRoot 'plugin/RhinoSketchingTool.Mac.csproj'
 $config = Join-Path $repoRoot 'rhino-plugin/NuGet.Config'
-Invoke-Checked dotnet @('build', $project, '-c', 'Release', '-nologo', "-p:Version=$Version", '-p:IncludeSourceRevisionInInformationalVersion=false', "-p:RestoreConfigFile=$config")
+Invoke-Checked dotnet @('build', $project, '-c', 'Release', '-nologo', '--no-incremental', "-p:RestoreConfigFile=$config")
 $plugin = Join-Path $macRoot 'plugin/bin/Release/RhinoSketchingTool.rhp'
 if ([Diagnostics.FileVersionInfo]::GetVersionInfo($plugin).ProductVersion -ne $Version) { throw 'Plug-in version differs from the requested package version.' }
 $work = Join-Path $macRoot ('bin/product-' + [Guid]::NewGuid().ToString('N'))
@@ -55,6 +56,7 @@ foreach ($path in $yakRoot, $scripts, $component) { New-Item -ItemType Directory
 
 Copy-Item -LiteralPath $plugin -Destination $yakRoot
 Copy-Item -LiteralPath (Join-Path $repoRoot 'wizard/Assets/crayon-mark.png') -Destination $yakRoot
+[IO.File]::WriteAllText((Join-Path $yakRoot 'crayon-source.sha256'), $sourceHash)
 Write-PlainText (Join-Path $yakRoot 'manifest.yml') (@(
     'name: crayon-rhino', "version: $Version", 'authors:', '  - Crayon',
     'description: Sketch, comment and work with agents inside Rhino 8.', 'icon: crayon-mark.png', ''

@@ -59,8 +59,11 @@ Requires Windows, Rhino 8 (including Yak), a .NET SDK and .NET Framework 4.8 tar
 The build stages the latest plugin, builds a local Yak package, embeds it in the
 installer, and writes `dist/CrayonSetup.exe` plus `dist/CrayonSetup.sha256`.
 Publish the executable at `wizard/dist/CrayonSetup.exe` with the website. Nothing
-is published to Yak or a website by the build. By default the Windows installer, its
+is published to Yak or a website by the build. The Windows installer, its
 embedded Yak package and the Rhino plug-in use the version in [release.version.txt](../release.version.txt).
+Setup checks the package metadata and the unpacked plug-in before replacing an installation.
+For a shared plug-in change, run `scripts/Build-Release.ps1` from the repository root
+to build and verify both downloads.
 
 The generated executable is **unsigned**. Before public distribution, sign it using
 your publisher certificate and timestamp service, then regenerate the SHA-256 file.

@@ -5,6 +5,10 @@ $source = Join-Path $pluginRoot 'bin/Validation/RhinoSketchingTool.rhp'
 $target = Join-Path $pluginRoot 'bin/Release/RhinoSketchingTool.rhp'
 $status = Join-Path $pluginRoot 'bin/update-status.txt'
 if (!(Test-Path -LiteralPath $source)) { throw 'Build the staged plugin first.' }
+. (Join-Path $pluginRoot '../scripts/CrayonRelease.ps1')
+if ([Diagnostics.FileVersionInfo]::GetVersionInfo($source).ProductVersion -ne (Get-CrayonVersion)) {
+    throw 'The staged plug-in has a different version. Run Build.ps1 first.'
+}
 New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
 do {
     try {

@@ -38,14 +38,21 @@ Publisher signing, Mac verification and build instructions are in the [Mac guide
 
 ## Build
 
-To change the release, edit the major.minor.patch number in the file below and rebuild both installers. The website reads the same file when the download page opens. Both installers and the Rhino plug-in take their release number from [release.version.txt](release.version.txt).
+[release.version.txt](release.version.txt) sets the only Crayon release number for the
+website, both installers, their Rhino packages and the plug-ins. The website and setup
+display `0.4.0` as **v0.4**. Run the following in Windows PowerShell after changing the
+plug-in, even when keeping the same version.
 
 ```powershell
-.\wizard\scripts\Build.ps1                 # plug-in + installer -> wizard/dist/CrayonSetup.exe
-.\mac\scripts\Build.ps1                    # Mac plug-in + installer -> mac/dist/CrayonSetup.pkg
-powershell.exe -NoProfile -File .\tests\verify-release.ps1  # check both downloads and checksums
-.\rhino-plugin\scripts\Install-Package.ps1 # or: install the current build as a Rhino package (Rhino closed)
+.\scripts\Build-Release.ps1                # build and verify both downloads
+.\rhino-plugin\scripts\Install-Package.ps1 # optional local install with Rhino closed
 ```
+
+Commit both installers and their checksums with the source changes. GitHub runs
+`tests/verify-release.ps1` on pushes and pull requests. It opens each installer and
+checks the package version, plug-in version, file hashes and a digest of the source
+files used to build it. The download link includes a checksum so a rebuilt installer
+gets a fresh URL even within a release.
 
 The [comment attachment test](tests/Native/README.md) can run after installation. It
 checks the copy Rhino loaded against the staged build. Run the other native tests
@@ -53,5 +60,3 @@ checks the copy Rhino loaded against the staged build. Run the other native test
 to remove an installed package or refuse to load the build. Running setup or
 `Install-Package.ps1` again restores the package. Other checks include
 `node rhino-plugin/scripts/verify-ui.mjs` and `tests/chat-protocol`.
-
-Branched from `main` at `2edd6a6`; `main`'s later toolbar commits are not merged here.

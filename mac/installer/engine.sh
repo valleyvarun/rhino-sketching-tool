@@ -280,6 +280,9 @@ check_download() {
   if [ "$(sha256 "$PACKAGE")" != "$PACKAGE_SHA256" ]; then
     fail "This copy of Crayon is damaged (the download is incomplete, or was changed). Download it again."
   fi
+  if ! unzip -p "$PACKAGE" manifest.yml | tr -d '\r' | grep -Fxq "version: $VERSION"; then
+    fail "The bundled Rhino package does not match Crayon $VERSION. Download the latest installer."
+  fi
 }
 
 install_crayon() {

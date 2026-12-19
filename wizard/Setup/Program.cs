@@ -18,11 +18,27 @@ namespace CrayonSetup
         [STAThread]
         static int Main(string[] args)
         {
+            bool pluginOnly = args.Length == 1 && args[0] == "--install-plugin";
             using (var mutex = new Mutex(true, @"Local\CrayonSetup", out bool first))
             {
-                if (!first) { MessageBox.Show("Crayon Setup is already open.", "Crayon"); return 1; }
+                if (!first)
+                {
+                    if (!pluginOnly) MessageBox.Show("Crayon Setup is already open.", "Crayon");
+                    return 1;
+                }
                 try
                 {
+                    // Install-Package.ps1 uses the very same package and activation checks as setup.
+                    if (pluginOnly)
+                    {
+                        using (var host = new SystemHost(SystemHost.FindRhino()))
+                        {
+                            if (host.Rhino == null || host.RhinoRunning) return 1;
+                            host.InstallPlugin(CancellationToken.None).GetAwaiter().GetResult();
+                            host.VerifyPlugin();
+                        }
+                        return 0;
+                    }
                     var app = new Application();
                     var ui = new Wizard();
                     if (args.Length == 2 && args[0] == "--preview")
@@ -36,7 +52,11 @@ namespace CrayonSetup
                     }
                     app.Run(ui.Window); return 0;
                 }
-                catch (Exception ex) { MessageBox.Show(ex.Message, "Crayon Setup", MessageBoxButton.OK, MessageBoxImage.Error); return 1; }
+                catch (Exception ex)
+                {
+                    if (!pluginOnly) MessageBox.Show(ex.Message, "Crayon Setup", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return 1;
+                }
             }
         }
     }
@@ -50,7 +70,7 @@ namespace CrayonSetup
         public Wizard()
         {
             using (var stream = SystemHost.Resource("Window.xaml")) Window = (Window)XamlReader.Load(stream);
-            string release = SystemHost.ResourceText("package-info.txt").Split('\n')[0].Trim();
+            string release = SystemHost.PackageInfo.Version;
             string versionLabel = "v" + (release.EndsWith(".0", StringComparison.Ordinal) && !release.Contains("-")
                 ? release.Substring(0, release.Length - 2) : release);
             Window.Title = "Crayon Setup " + versionLabel;

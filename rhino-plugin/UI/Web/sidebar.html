@@ -392,7 +392,7 @@ document.addEventListener('keydown',function(e){ var h=e.target.closest&&e.targe
 /* ---------- Sketch ---------- */
 var PRESETS=[['crayon','Crayon','#9731b0',6,.8,.6],['pencil','Pencil','#23262c',3,.8,.8],['marker','Marker','#1f5fd1',12,.55,.9],['soft','Soft brush','#23262c',24,.45,.15]];
 var COLOURS=[['#23262c','Graphite'],['#9731b0','Violet'],['#1f5fd1','Blue'],['#d0352b','Red'],['#14845a','Green']];
-var BARS=[['size','Weight',1,40,' px'],['opacity','Opacity',10,100,'%'],['hardness','Hardness',0,100,'%']];
+var BARS=[['size','Size',1,40,' px'],['opacity','Opacity',10,100,'%'],['hardness','Hardness',0,100,'%']];
 var WAVE='M6 13C16 19 24 18 34 12S56 4 70 13';
 // graphite reads as the text colour on Crayon's own surfaces, so it shows in dark too
 function inkOf(c){ return /^#23262c$/i.test(c)?'var(--ink)':c; }

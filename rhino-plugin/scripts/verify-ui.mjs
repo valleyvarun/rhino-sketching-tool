@@ -226,6 +226,9 @@ try {
   await evaluate('crayonSidebar.state(' + JSON.stringify(sketch) + ')');
   await screenshot('sidebar-sketch');
   assert.equal(await evaluate('document.querySelectorAll("#bars .cy-bar").length'), 3);
+  assert.equal(await evaluate('document.querySelector("#bar-size").previousElementSibling.textContent'), 'Size');
+  assert.equal(await evaluate('document.querySelector("#bar-size").getAttribute("aria-label")'), 'Size');
+  assert.equal(await evaluate('document.querySelector("[data-pressure=sizePressure]").title'), 'Pen pressure for size');
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#sketch [role=checkbox]")].map(b => b.dataset.check)'), ['snap']);
   assert.equal(await evaluate('document.querySelectorAll("#main [role=switch]").length'), 0, 'no switches in the panel body');
   const pressureStates = () => evaluate('[...document.querySelectorAll("#bars button[data-pressure]")].map(b => b.getAttribute("aria-pressed"))');

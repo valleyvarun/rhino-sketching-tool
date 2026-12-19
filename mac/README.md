@@ -26,7 +26,7 @@ dotnet build mac/plugin/RhinoSketchingTool.Mac.csproj -c Release
 ./mac/scripts/Build.ps1
 ```
 
-Both commands read the default version from `release.version.txt` in the repository root. The build writes `mac/dist/CrayonSetup.pkg` and its SHA-256 file. Use `-YakPath` for a nonstandard Yak location.
+Both commands use the version in `release.version.txt` in the repository root. The build writes `mac/dist/CrayonSetup.pkg` and its SHA-256 file. Use `-YakPath` for a nonstandard Yak location.
 
 ## Signing a public release without a Mac
 
