@@ -194,23 +194,36 @@ try {
   assert.deepEqual((await take()).map((a) => a.type + ':' + a.value), ['open:a']);
 
   const logo = await readFile(path.join(root, 'Assets', 'Brand', 'crayon-mark.svg'), 'utf8');
-  const sidebar = (await pageFile('sidebar.html')).replace('{{LOGO}}', logo);
+  const release = (await readFile(path.join(root, '..', 'release.version.txt'), 'utf8')).trim();
+  const version = 'v' + release.replace(/^(\d+\.\d+)\.0$/, '$1');
+  const sidebar = (await pageFile('sidebar.html')).replaceAll('{{VERSION}}', version).replace('{{LOGO}}', logo);
   const sketch = { active: true, tab: 'sketch', dark: false, tool: 0, method: 3, erase: 0, color: '#23262C', size: 6, opacity: 80, hardness: 80, pressure: 70, snap: true, sizePressure: true, opacityPressure: true, cursor: [0,0,0], views: ['Perspective sketch', 'Front elevation'], view: 'Perspective sketch' };
   await load(sidebar.replace('{{MODE}}', 'header'), 'crayonSidebar', 348, 92);
   await evaluate('crayonSidebar.state(' + JSON.stringify(sketch) + ')');
   await screenshot('sidebar-header');
   assert.equal(await evaluate('document.querySelectorAll(".lockup svg").length'), 1);
+  assert.equal(await evaluate('document.querySelector(".lockup").getAttribute("aria-label")'), 'Crayon ' + version);
+  assert.equal(await evaluate('document.querySelector(".wordmark small").textContent'), version);
+  assert(await evaluate('parseFloat(getComputedStyle(document.querySelector(".wordmark small")).fontSize) < parseFloat(getComputedStyle(document.querySelector(".wordmark")).fontSize)'));
   assert.equal(await evaluate('document.querySelectorAll("[role=tab]").length'), 3);
   assert.equal(await evaluate('document.querySelector("#power").getAttribute("aria-checked")'), 'true');
   await evaluate('crayonSidebar.state(' + JSON.stringify({...sketch, dark: true}) + ')');
   assert.equal(await evaluate('document.documentElement.classList.contains("dark")'), true);
+  await sleep(350);
+  await screenshot('sidebar-header-dark');
   await evaluate('crayonSidebar.state(' + JSON.stringify({...sketch, dark: false}) + ')');
   assert.equal(await evaluate('document.documentElement.classList.contains("dark")'), false);
   // Narrow panels: nothing in the header overlaps, the tabs fall back to icons.
-  for (const width of [150, 180, 240, 300, 348, 560]) {
+  for (const width of [150, 180, 240, 290, 291, 300, 315, 316, 348, 560]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 120, deviceScaleFactor: 1, mobile: false });
     await evaluate('crayonSidebar.state(' + JSON.stringify({...sketch, tab: 'agent', agentReady: true}) + ')');
-    assert(await evaluate('(() => { const w = document.querySelector(".wordmark"), s = document.querySelector("#power"); return getComputedStyle(w).display === "none" || w.getBoundingClientRect().right <= s.getBoundingClientRect().left; })()'), 'wordmark runs under the switch at ' + width);
+    assert(await evaluate(`(() => {
+      const version = document.querySelector('.wordmark small').getBoundingClientRect();
+      const logo = document.querySelector('.lockup').getBoundingClientRect();
+      const history = document.querySelector('#chatHistory').getBoundingClientRect();
+      return innerWidth <= 290 ? version.width === 0 :
+        version.width > 0 && version.right <= logo.right + 1 && logo.right <= history.left;
+    })()`), 'version is clipped or overlaps chat controls at ' + width);
     assert(await evaluate('[...document.querySelectorAll("[role=tab]")].every((b) => b.scrollWidth <= b.clientWidth + 1)'), 'tab labels overflow at ' + width);
     assert(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'header overflows at ' + width);
   }

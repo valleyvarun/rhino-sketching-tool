@@ -72,6 +72,13 @@ to return to the top. The option row changes with the tool:
   (*Saved views* when it is in none) and opens the list of them all: click one to go there,
   x (twice) to delete it. *Save this view* is at the top of the list too.
 
+**Drawing on groups and blocks.** Use **Object**, **Pick a face**, **Place cursor**
+or **Comments** directly on a visible surface, solid, extrusion, mesh or SubD.
+Crayon looks inside grouped objects and nested blocks, including linked blocks.
+You can leave the groups and block definitions intact. A comment records the
+particular instance you clicked. A stroke that crosses between separate members
+splits at the boundary so it won't draw a line through the space between them.
+
 **Saved views are cameras.** They are Rhino Named Views, in sync with Rhino's Named Views
 panel both ways. Going to one from the Saved views row restores its camera.
 

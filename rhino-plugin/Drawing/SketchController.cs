@@ -457,7 +457,7 @@ namespace RhinoSketchingTool
             {
                 if (method == DrawMethod.Surface)
                 {
-                    if (drawing.Targets == null) drawing.Targets = CollectTargets(drawing.View.Document);
+                    if (drawing.Targets == null) drawing.Targets = CollectTargets(drawing.View.Document, viewport);
                     hit = HitSurface(viewport, line, drawing.Targets);
                 }
                 else
@@ -468,13 +468,13 @@ namespace RhinoSketchingTool
 
             // Running off a surface, or onto a different object, ends the current stroke;
             // the next hit starts a new one.
-            if (hit == null || hit.ObjectId != drawing.ObjectId) FinishRun();
+            if (drawing.StartHit != null && !drawing.StartHit.SameSurface(hit)) FinishRun();
             if (hit == null) return;
 
             double moved = 0; // pixels since the last point
             if (drawing.Points.Count == 0)
             {
-                drawing.ObjectId = hit.ObjectId;
+                drawing.StartHit = hit;
             }
             else
             {
@@ -597,7 +597,7 @@ namespace RhinoSketchingTool
             drawing.Pressures.Clear();
             drawing.Scales.Clear();
             drawing.Travel.Clear();
-            drawing.ObjectId = Guid.Empty;
+            drawing.StartHit = null;
             liveVersion++;
         }
 
@@ -809,7 +809,7 @@ namespace RhinoSketchingTool
             var viewport = view.ActiveViewport;
             Hit hit = null;
             if (ViewLine(viewport, point, out Line line))
-                hit = HitSurface(viewport, line, CollectTargets(view.Document));
+                hit = HitSurface(viewport, line, CollectTargets(view.Document, viewport));
 
             if (hit != null)
             {
@@ -956,7 +956,7 @@ namespace RhinoSketchingTool
             Plane fallback = viewport.IsParallelProjection
                 ? new Plane(cursor, viewport.CameraDirection)
                 : viewport.ConstructionPlane();
-            Hit hit = HitSurface(viewport, line, CollectTargets(view.Document))
+            Hit hit = HitSurface(viewport, line, CollectTargets(view.Document, viewport))
                       ?? HitPlane(viewport, line, fallback);
             if (hit == null) return;
             cursor = hit.Point;
@@ -1085,135 +1085,17 @@ namespace RhinoSketchingTool
             return new Hit { Point = point, Normal = plane.Normal };
         }
 
-        // Nearest point along the line on any visible surface-like object. The line is shot
-        // at the objects' display meshes (fast, and it is what you see on screen), then the
-        // result is pulled onto the true surface.
-        static Hit HitSurface(RhinoViewport viewport, Line line, List<Target> targets)
-        {
-            var ray = new Ray3d(line.From, line.Direction);
-            Target nearest = null;
-            double nearestT = double.MaxValue;
-
-            foreach (var target in targets)
-            {
-                if (!Intersection.LineBox(line, target.Box, 0, out Interval _)) continue;
-                target.Prepare();
-                if (target.Meshes == null) continue;
-                foreach (var mesh in target.Meshes)
-                {
-                    if (mesh == null) continue;
-                    double t = Intersection.MeshRay(mesh, ray);
-                    if (t >= 0 && t < nearestT)
-                    {
-                        nearestT = t;
-                        nearest = target;
-                    }
-                }
-            }
-            if (nearest == null) return null;
-
-            var hit = new Hit { Point = ray.PointAt(nearestT), ObjectId = nearest.Id, Normal = Vector3d.Unset };
-            if (nearest.Brep != null)
-            {
-                double reach = Math.Max(nearest.Box.Diagonal.Length * 0.05, 1e-6);
-                if (nearest.Brep.ClosestPoint(hit.Point, out Point3d onSurface, out ComponentIndex _, out double _, out double _, reach, out Vector3d normal))
-                {
-                    hit.Point = onSurface;
-                    hit.Normal = normal;
-                }
-            }
-            if (!hit.Normal.IsValid || hit.Normal.IsTiny())
-            {
-                foreach (var mesh in nearest.Meshes)
-                {
-                    if (mesh == null) continue;
-                    if (mesh.ClosestPoint(hit.Point, out Point3d _, out Vector3d meshNormal, nearest.Box.Diagonal.Length * 0.01) >= 0)
-                    {
-                        hit.Normal = meshNormal;
-                        break;
-                    }
-                }
-            }
-            if (!hit.Normal.IsValid || hit.Normal.IsTiny()) hit.Normal = -viewport.CameraDirection;
-            hit.Normal.Unitize();
-            return hit;
-        }
-
-        static List<Target> CollectTargets(RhinoDoc doc)
-        {
-            var targets = new List<Target>();
-            var settings = new ObjectEnumeratorSettings
-            {
-                ObjectTypeFilter = ObjectType.Surface | ObjectType.Brep | ObjectType.Extrusion | ObjectType.Mesh | ObjectType.SubD,
-                NormalObjects = true,
-                LockedObjects = true,
-                HiddenObjects = false,
-                DeletedObjects = false,
-                VisibleFilter = true,
-            };
-            foreach (var obj in doc.Objects.GetObjectList(settings))
-            {
-                BoundingBox box = obj.Geometry.GetBoundingBox(false);
-                if (!box.IsValid) continue;
-                box.Inflate(Math.Max(box.Diagonal.Length * 1e-4, doc.ModelAbsoluteTolerance)); // flat objects have no thickness
-                targets.Add(new Target { Id = obj.Id, Object = obj, Box = box });
-            }
-            return targets;
-        }
-
         // ------------------------------------------------------------- data
-
-        sealed class Hit
-        {
-            public Point3d Point;
-            public Vector3d Normal;
-            public Guid ObjectId; // Guid.Empty for a plane
-        }
-
-        // An object strokes can be drawn on. Its meshes are only fetched once the pointer
-        // actually passes over its bounding box.
-        sealed class Target
-        {
-            public Guid Id;
-            public RhinoObject Object;
-            public BoundingBox Box;
-            public Mesh[] Meshes;
-            public Brep Brep;
-            bool prepared;
-
-            public void Prepare()
-            {
-                if (prepared) return;
-                prepared = true;
-
-                GeometryBase geometry = Object.Geometry;
-                if (geometry is Mesh mesh)
-                {
-                    Meshes = new[] { mesh };
-                    return;
-                }
-
-                if (geometry is Brep brep) Brep = brep;
-                else if (geometry is Surface surface) Brep = surface.ToBrep(); // includes extrusions
-
-                Meshes = Object.GetMeshes(MeshType.Render);
-                if (Meshes != null && Meshes.Length > 0) return;
-
-                // Nothing cached (the object has never been shaded): mesh it ourselves.
-                if (Brep != null) Meshes = Mesh.CreateFromBrep(Brep, MeshingParameters.FastRenderMesh);
-                else if (geometry is SubD subd) Meshes = new[] { Mesh.CreateFromSubD(subd, 3) };
-            }
-        }
 
         sealed class DrawDrag
         {
             public RhinoView View;
             public Plane Plane;
-            public List<Target> Targets;
+            public SurfaceTargets Targets;
             public Color Color;
             public DrawMethod Method;
             public string ViewKey; // source camera for an Over view sketch
-            public Guid ObjectId;
+            public Hit StartHit;
             public ScreenPoint Last;
 
             // The stroke so far, one entry per point.

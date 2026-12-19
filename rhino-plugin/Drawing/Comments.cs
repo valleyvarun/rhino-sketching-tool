@@ -106,7 +106,7 @@ namespace RhinoSketchingTool
             public bool CommentsStale = true, AimStale = true;
             public List<Comment> Comments = new List<Comment>();
             public List<Stroke> Strokes = new List<Stroke>();
-            public List<Target> Targets = new List<Target>();
+            public SurfaceTargets Targets;
         }
 
         // Where a comment would land if the pointer were clicked now.
@@ -163,6 +163,8 @@ namespace RhinoSketchingTool
             RhinoDoc.ReplaceRhinoObject += (s, e) => SceneStale();
             RhinoDoc.ModifyObjectAttributes += (s, e) => SceneStale();
             RhinoDoc.LayerTableEvent += (s, e) => SceneStale();
+            RhinoDoc.InstanceDefinitionTableEvent += (s, e) => SceneStale();
+            RhinoDoc.GroupTableEvent += (s, e) => SceneStale();
             AnnotationGroups.Changed += doc => SceneStale();
             RhinoDoc.EndOpenDocument += (s, e) => SceneStale();
             RhinoDoc.CloseDocument += (s, e) => { scenes.Remove(e.Document.RuntimeSerialNumber); SceneStale(); };
@@ -262,11 +264,11 @@ namespace RhinoSketchingTool
             RhinoDoc doc = view.Document;
             RhinoViewport viewport = view.ActiveViewport;
             Scene scene = SceneOf(doc);
-            if (scene.AimStale)
+            if (scene.AimStale || scene.Targets == null || scene.Targets.ViewportId != viewport.Id)
             {
-                scene.AimStale = false;
                 scene.Strokes = CollectStrokes(doc);
-                scene.Targets = CollectTargets(doc);
+                scene.Targets = CollectTargets(doc, viewport);
+                scene.AimStale = false;
             }
 
             Vector3d towardCamera = -viewport.CameraDirection;

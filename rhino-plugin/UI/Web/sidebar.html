@@ -52,6 +52,7 @@ svg{ flex:none; }
 :root.dark .lockup svg [fill="#9731b0"]{ fill:#b165c4; }
 :root.dark .lockup svg [fill="#6d237f"]{ fill:#9731b0; }
 .wordmark{ font:600 18.5px/1 "Instrument Sans", var(--f-ui); letter-spacing:-.03em; color:var(--ink); white-space:nowrap; padding-bottom:2px; }
+.wordmark small{ margin-left:5px; font:500 11px/1 var(--f-ui); letter-spacing:normal; color:var(--ink-2); }
 .dh-gap{ flex:1; }
 .hbtn{ width:30px; height:30px; border:0; border-radius:9px; background:transparent; color:var(--muted); cursor:pointer; display:grid; place-items:center; padding:0; flex:none; transition:background var(--t-fast), color var(--t-fast), transform .3s var(--spring); }
 .hbtn:hover{ background:var(--hover); color:var(--ink); }
@@ -76,6 +77,7 @@ svg{ flex:none; }
 .cswitch:focus-visible{ outline:none; box-shadow:0 0 0 2px var(--accent-ring); }
 
 /* a narrow panel: the mark without the word, and the tabs as icons (their names show on hover) */
+@media (min-width:291px) and (max-width:315px){ .dock-h{ gap:2px; padding-left:10px; } }
 @media (max-width:290px){ .wordmark{ display:none; } }
 @media (max-width:270px){ .mswitch [role=tab]{ font-size:0; gap:0; } }
 /* a very narrow panel: group rows tighten, and rename moves to double-click only */
@@ -242,7 +244,7 @@ main{ height:100%; }
 <body data-mode="{{MODE}}">
 <div id="shell">
   <div class="dock-h">
-    <div class="lockup" role="img" aria-label="Crayon">{{LOGO}}<span class="wordmark">crayon</span></div>
+    <div class="lockup" role="img" aria-label="Crayon {{VERSION}}">{{LOGO}}<span class="wordmark">crayon<small>{{VERSION}}</small></span></div>
     <span class="dh-gap"></span>
     <button type="button" class="hbtn" id="chatHistory" title="Chat history" aria-label="Chat history" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
     <button type="button" class="hbtn" id="newChat" title="New chat" aria-label="New chat" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a1 1 0 0 1 3 3l-9 9a2 2 0 0 1-.85.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.85z"/></svg></button>

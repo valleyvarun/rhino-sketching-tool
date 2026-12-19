@@ -50,7 +50,7 @@ The model menu lists the models Codex offers to your signed-in account.
 
 [release.version.txt](release.version.txt) sets the only Crayon release number for the
 website, both installers, their Rhino packages and the plug-ins. The website and setup
-display `0.4.0` as **v0.4**. Run the following in Windows PowerShell after changing the
+display `0.5.0` as **v0.5**. Run the following in Windows PowerShell after changing the
 plug-in, even when keeping the same version.
 
 ```powershell
@@ -64,8 +64,8 @@ checks the package version, plug-in version, file hashes and a digest of the sou
 files used to build it. The download link includes a checksum so a rebuilt installer
 gets a fresh URL even within a release.
 
-The [comment attachment test](tests/Native/README.md) can run after installation. It
-checks the copy Rhino loaded against the staged build. Run the other native tests
+The [block, group and comment attachment tests](tests/Native/README.md) can run after installation.
+They check the copy Rhino loaded against the staged build. Run the other native tests
 **before installing**. They load the plug-in from the build folder, which can cause Rhino
 to remove an installed package or refuse to load the build. Running setup or
 `Install-Package.ps1` again restores the package. Other checks include

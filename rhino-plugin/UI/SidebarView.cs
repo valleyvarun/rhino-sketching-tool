@@ -44,9 +44,13 @@ namespace RhinoSketchingTool
 #endif
             web.DocumentLoading += (s, e) => { if (e.Uri != null && (e.Uri.Scheme == "http" || e.Uri.Scheme == "https")) e.Cancel = true; };
             web.OpenNewWindow += (s, e) => e.Cancel = true;
-            using (Stream stream = GetType().Assembly.GetManifestResourceStream("RhinoSketchingTool.sidebar.html"))
+            var assembly = GetType().Assembly;
+            var release = assembly.GetName().Version;
+            string version = "v" + release.ToString(release.Build > 0 ? 3 : 2);
+            using (Stream stream = assembly.GetManifestResourceStream("RhinoSketchingTool.sidebar.html"))
             using (var reader = new StreamReader(stream))
-                web.LoadHtml(reader.ReadToEnd().Replace("{{MODE}}", header ? "header" : "body").Replace("{{LOGO}}", SketchPlugin.BrandSvg));
+                web.LoadHtml(reader.ReadToEnd().Replace("{{MODE}}", header ? "header" : "body")
+                    .Replace("{{VERSION}}", version).Replace("{{LOGO}}", SketchPlugin.BrandSvg));
             timer.Elapsed += (s, e) => Tick();
             timer.Start();
 #if MAC

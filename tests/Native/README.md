@@ -12,6 +12,27 @@ Checks cover native view capture/restore, duplicate names and identical-camera v
 
 The integration test covers actual drawing/erasing, save/reopen, exact toolbar/picker rendering, and dock/popup bounds for Top, Left and Right at 1200x700, 280x180 and 200x140 viewport sizes. Inspect the exported toolbar and picker images after changing their renderers.
 
+## Blocks and Rhino groups
+
+`blocks_in_rhino.py` checks the plug-in loaded by Rhino against the staged build and
+refuses to modify a nonempty document. With Rhino closed, run
+`rhino-plugin\scripts\Install-Package.ps1` first to sync the local package.
+
+```powershell
+Start-Process 'C:\Program Files\Rhino 8\System\Rhino.exe' -WindowStyle Hidden -ArgumentList '/scheme=CrayonValidation /nosplash /notemplate /runscript="_-RunPythonScript C:\rhino-sketching-tool\tests\Native\blocks_in_rhino.py _Enter _-Exit _Enter"'
+```
+
+Check the final line of `tests/Native/bin/blocks.log` for failures. The test sends
+pointer input to the drawing controller, checks the comment target and saved pin,
+and measures the picked plane and stroke points against the expected surfaces.
+It covers overlapping groups, a group inside a 24-level assembly, repeated and
+mirrored instances, mixed scales, shear, mesh and SubD members, curved Breps,
+capped extrusions, hidden layers, locks, a shaded perspective view, moved instances,
+definition edits and reloads from a temporary linked or linked-and-embedded 3dm.
+The script exercises the comment placement and storage code without opening the editor.
+
+## Other native checks
+
 `groups_in_rhino.py` uses the same isolated launch pattern. Groups are sublayers of
 Rhino's `Sketch` and `Comments` layers; it verifies where new strokes and comments go,
 independent groups being drawn in, item and group eyes (a group's eye is its layer's
