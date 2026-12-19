@@ -8,8 +8,8 @@ namespace RhinoSketchingTool
     /// <summary>Stops a process started by Crayon, including an npm wrapper's children.</summary>
     internal static class ChildProcess
     {
-        // Call only with the Process returned by this session's Process.Start. Keeping
-        // its handle open until taskkill finishes also prevents recycling its process ID.
+        // Only for a session's owned child. Keep the handle open until taskkill
+        // finishes to prevent recycling its process ID.
         public static void Stop(Process owned)
         {
             if (owned == null) return;
@@ -39,16 +39,11 @@ namespace RhinoSketchingTool
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
                 };
                 // Do not close stdin first: the wrapper could exit and orphan its
                 // children before Windows has traversed the owned process tree.
-                using (Process killer = Process.Start(info))
+                using (AgentProcess killer = AgentProcess.Start(info))
                 {
-                    killer.BeginOutputReadLine();
-                    killer.BeginErrorReadLine();
                     if (!killer.WaitForExit(3000) || killer.ExitCode != 0)
                         throw new InvalidOperationException("Windows could not stop the process tree.");
                 }

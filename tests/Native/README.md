@@ -31,6 +31,21 @@ capped extrusions, hidden layers, locks, a shaded perspective view, moved instan
 definition edits and reloads from a temporary linked or linked-and-embedded 3dm.
 The script exercises the comment placement and storage code without opening the editor.
 
+## Saving while the agent is running
+
+Use the same dedicated Windows validation launch as above with
+`agent_saving_in_rhino.py`. It requires Rhino 8, McNeel's Rhino MCP Platform
+and Node.js. It creates one disposable model under `tests/Native/bin` and
+uses local stand-ins for the two CLI services. No account or AI request is needed.
+The test runs a real RhinoMCP Python edit after two saves, then saves again
+with the process still running. It checks the path, read-only state and Rhino
+lock through additional edits, agent switches and shutdown.
+
+Check `tests/Native/bin/agent-saving.log` for `PASS all same-path saves`.
+To exercise the installed plug-in, verify that the assembly path is the package
+location and that `PASS Agent.Prepare` appears. When the staged plug-in differs,
+the test loads that assembly instead and records the skipped setup step.
+
 ## Other native checks
 
 `groups_in_rhino.py` uses the same isolated launch pattern. Groups are sublayers of

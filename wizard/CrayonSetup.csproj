@@ -13,6 +13,7 @@
     <Compile Include="../rhino-plugin/Agent/Providers/ClaudeCli.cs" Link="Shared/ClaudeCli.cs"/>
     <Compile Include="../rhino-plugin/Agent/Providers/CodexCli.cs" Link="Shared/CodexCli.cs"/>
     <Compile Include="../rhino-plugin/Infrastructure/ChildProcess.cs" Link="Shared/ChildProcess.cs"/>
+    <Compile Include="../rhino-plugin/Infrastructure/AgentProcess.cs" Link="Shared/AgentProcess.cs"/>
     <EmbeddedResource Include="Setup/Window.xaml" LogicalName="CrayonSetup.Window.xaml"/>
     <EmbeddedResource Include="Assets/crayon-mark.png" LogicalName="CrayonSetup.logo.png"/>
     <EmbeddedResource Include="bin/payload/crayon.yak" LogicalName="CrayonSetup.plugin.yak"/>

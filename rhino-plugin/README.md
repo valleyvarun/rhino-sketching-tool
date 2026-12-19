@@ -133,6 +133,27 @@ own choice; changes apply to the next prompt and preserve the conversation. Choo
 **Default** to remove the override (Codex uses the model's advertised default).
 Models that do not advertise effort support show only Default.
 
+### Saving a model after agent edits
+
+Use **Save** in Rhino as usual. Both Codex and Claude work on the open document
+through `crayon_rhino`. Their working directory is Crayon's own `agent` folder
+under Application Data on Windows or Application Support on Mac. Attach reference
+files directly if the assistant needs them.
+
+`Agent/ModelProtection.cs` supplies the guide for new and resumed chats. It tells
+the agent to leave edits undoable and unsaved, keep the model open and leave the
+file, permissions and lock files alone. Crayon disables the document save, open,
+close and new tools on its MCP connection. It also declines recognizable file
+operations in command and script approvals that reach the panel. Review scripts
+before allowing them, as these checks cannot interpret arbitrary code.
+
+On Windows, Crayon passes only the required communication pipes to its agent
+processes. Rhino can also start its own script helpers. For the connected model,
+Crayon clears the Windows handle inheritance flag so those helpers cannot keep
+the model open across a save. Rhino keeps its own write lock. If Rhino already
+reports the document as read-only, Crayon pauses new prompts and keeps the draft.
+Protect unsaved edits before closing any document already in that state.
+
 ### Annotation groups
 
 Layers lists sketches and comments in groups. **A group is a Rhino layer**: a sublayer of

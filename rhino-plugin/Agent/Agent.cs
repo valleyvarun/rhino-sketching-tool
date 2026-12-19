@@ -10,7 +10,7 @@ namespace RhinoSketchingTool
 {
     /// <summary>
     /// Provider selection, independent conversation settings, and pending attachments.
-    /// Each CLI uses its own account in the model folder or Crayon's scratch folder.
+    /// Each CLI uses its own account in Crayon's scratch folder.
     /// </summary>
     internal static class Agent
     {
@@ -61,7 +61,13 @@ namespace RhinoSketchingTool
             if (!prompts.TryGetValue(provider, out PromptGroup prompt)) return;
             prompts.Remove(provider);
             var doc = RhinoDoc.FromRuntimeSerialNumber(prompt.Document);
-            if (!success || doc == null) return;
+            if (doc == null) return;
+            if (doc.IsReadOnly)
+            {
+                prompt.Transcript.AddNotice("Rhino reports this document is read-only. Protect any unsaved work before closing it. Crayon will leave the file and its lock alone.", true);
+                return;
+            }
+            if (!success) return;
             if (prompt.Transcript.Entries.Skip(prompt.Entry).Any(entry =>
                 entry is ToolCall tool && (tool.Status == "error" || tool.Status == "stopped") ||
                 entry is Approval approval && (approval.Status == "denied" || approval.Status == "cancelled") ||
@@ -246,9 +252,14 @@ namespace RhinoSketchingTool
         {
             CheckDocument();
             if (!ProviderChosen || Session.Status != "idle") return false;
+            RhinoDoc doc = RhinoDoc.ActiveDoc;
+            if (doc?.IsReadOnly == true)
+            {
+                Session.Transcript.AddNotice("Rhino has this document open read-only. Crayon paused the agent because edits cannot be saved in place. Your message is still in the composer.", true);
+                return false;
+            }
             ValidateEffort();
             EnsureConnection();
-            RhinoDoc doc = RhinoDoc.ActiveDoc;
             var state = AnnotationGroups.Read(doc);
             var context = DrawingContext.Capture(doc);
             var prompt = new PromptGroup { Document = doc?.RuntimeSerialNumber ?? 0, Transcript = Session.Transcript,
@@ -376,6 +387,7 @@ namespace RhinoSketchingTool
         internal static void DocumentClosed(object sender, DocumentEventArgs e)
         {
             if (e.DocumentSerialNumber != document) return;
+            RhinoMcpConnection.StopProtectingModel();
             claude.Reset(); codex.Reset();
             prompts.Clear();
             document = 0;
@@ -389,11 +401,9 @@ namespace RhinoSketchingTool
             if (ProviderChosen) Session.Warm();
         }
 
-        /// <summary>The folder Claude Code works in: the open model's, or the plug-in's own while the model is unsaved.</summary>
+        /// <summary>Keep CLI working files and workspace write access out of the model's directory.</summary>
         internal static string Folder()
         {
-            string model = RhinoDoc.ActiveDoc?.Path;
-            if (!string.IsNullOrEmpty(model) && Directory.Exists(Path.GetDirectoryName(model))) return Path.GetDirectoryName(model);
 #if MAC
             return Path.Combine(MacProcess.ApplicationSupport, "Crayon", "agent");
 #else

@@ -280,6 +280,7 @@ namespace RhinoSketchingTool
         public Func<string[]> DiscoverCommand; // Optional background search for a compatible CLI.
         public string Folder;          // Claude Code's working folder
         public string SystemPrompt = "";
+        public string Instructions => ModelProtection.Guide + SystemPrompt;
         public string Model = "";      // empty leaves Claude Code's own settings in charge
         public string Mode = "";
         public string McpUrl = "";
@@ -349,7 +350,7 @@ namespace RhinoSketchingTool
         public string Mode { get; private set; } = "";
         public bool SigningIn { get; private set; }
 
-        Process process;
+        AgentProcess process;
         ConcurrentQueue<object> queue = new ConcurrentQueue<object>(); // a JsonMap for each line read, then the exit code
         readonly ConcurrentQueue<KeyValuePair<string, object>> accounts = new ConcurrentQueue<KeyValuePair<string, object>>();
         readonly Queue<string> errors = new Queue<string>();
@@ -476,14 +477,14 @@ namespace RhinoSketchingTool
         /// <summary>Stop Claude Code. The next message starts it again and carries on the conversation.</summary>
         public void Close()
         {
-            Process old = process;
+            AgentProcess old = process;
             process = null;
             queue = new ConcurrentQueue<object>(); // whatever the old process still had to say goes with its queue
             pending.Clear();
             turns = 0;
             starting = false;
             stopAsked = null;
-            ChildProcess.Stop(old);
+            old?.Stop();
             Transcript.FinishTurn();
         }
 
@@ -499,11 +500,11 @@ namespace RhinoSketchingTool
                 var data = new JsonMap();
                 try
                 {
-                    using (Process status = Process.Start(StartInfo(launch, new[] { "auth", "status", "--json" }, true)))
+                    using (AgentProcess status = AgentProcess.Start(StartInfo(launch, new[] { "auth", "status", "--json" }, true)))
                     {
                         status.StandardInput.Close(); // it is not to wait for anything from here
                         string output = status.StandardOutput.ReadToEnd();
-                        if (!status.WaitForExit(30000)) status.Kill();
+                        if (!status.WaitForExit(30000)) status.Stop();
                         data = Json.Map(Json.Parse(output.Trim()));
                     }
                 }
@@ -537,10 +538,10 @@ namespace RhinoSketchingTool
             Transcript.AddNotice("Finish signing in to Claude in the Terminal window that has opened, and in your browser. This chat updates when you are done.");
             Background("claude-login", () => accounts.Enqueue(new KeyValuePair<string, object>("signed_in", ended())));
 #else
-            Process login;
+            AgentProcess login;
             try
             {
-                login = Process.Start(StartInfo(launch, new[] { "auth", "login" }, false));
+                login = AgentProcess.Start(StartInfo(launch, new[] { "auth", "login" }, false));
             }
             catch (Exception ex)
             {
@@ -558,10 +559,10 @@ namespace RhinoSketchingTool
         {
             Launch launch = Tool(false);
             if (launch == null) return;
-            Process logout;
+            AgentProcess logout;
             try
             {
-                logout = Process.Start(StartInfo(launch, new[] { "auth", "logout" }, true));
+                logout = AgentProcess.Start(StartInfo(launch, new[] { "auth", "logout" }, true));
             }
             catch (Exception ex)
             {
@@ -582,7 +583,7 @@ namespace RhinoSketchingTool
             });
         }
 
-        static int Wait(Process waited)
+        static int Wait(AgentProcess waited)
         {
             try
             {
@@ -725,18 +726,19 @@ namespace RhinoSketchingTool
                 "--include-partial-messages",
                 "--permission-prompt-tool", "stdio",
             };
-            if (launch.DisallowedTools.Count > 0) arguments.AddRange(new[] { "--disallowedTools", string.Join(",", launch.DisallowedTools) });
+            var disallowed = launch.DisallowedTools.Concat(ModelProtection.ClaudeTools(launch.McpUrl)).ToList();
+            if (disallowed.Count > 0) arguments.AddRange(new[] { "--disallowedTools", string.Join(",", disallowed) });
             arguments.AddRange(McpConfiguration.ClaudeArguments(launch.McpUrl));
-            if (launch.SystemPrompt.Length > 0) arguments.AddRange(new[] { "--append-system-prompt", launch.SystemPrompt });
+            arguments.AddRange(new[] { "--append-system-prompt", launch.Instructions });
             if (launch.Model.Length > 0) arguments.AddRange(new[] { "--model", launch.Model });
             if (launch.Effort.Length > 0) arguments.AddRange(new[] { "--effort", launch.Effort });
             if (launch.Mode.Length > 0 && launch.Mode != "default") arguments.AddRange(new[] { "--permission-mode", launch.Mode });
             if (resume.Length > 0) arguments.AddRange(new[] { "--resume", resume });
 
-            Process started;
+            AgentProcess started;
             try
             {
-                started = Process.Start(StartInfo(launch, arguments, true));
+                started = AgentProcess.Start(StartInfo(launch, arguments, true));
             }
             catch (Exception ex)
             {
@@ -753,7 +755,7 @@ namespace RhinoSketchingTool
             return true;
         }
 
-        static void Read(Process source, ConcurrentQueue<object> target)
+        static void Read(AgentProcess source, ConcurrentQueue<object> target)
         {
             try
             {
@@ -772,7 +774,7 @@ namespace RhinoSketchingTool
             }
         }
 
-        void ReadErrors(Process source)
+        void ReadErrors(AgentProcess source)
         {
             try
             {
@@ -793,7 +795,7 @@ namespace RhinoSketchingTool
 
         void Write(JsonMap message)
         {
-            Process target = process;
+            AgentProcess target = process;
             if (target == null) return;
             try
             {
@@ -920,6 +922,13 @@ namespace RhinoSketchingTool
             }
             string name = Json.Text(request.At("tool_name"));
             JsonMap input = Json.Map(request.At("input"));
+            if (name.StartsWith(ModelProtection.ClaudePrefix, StringComparison.Ordinal)
+                && ModelProtection.Blocks(name.Substring(ModelProtection.ClaudePrefix.Length), input))
+            {
+                Permit(requestId, new JsonMap { ["behavior"] = "deny", ["message"] = ModelProtection.BlockedMessage });
+                Transcript.AddNotice(ModelProtection.BlockedMessage, true);
+                return;
+            }
             if (allowed.Contains(name))
             {
                 Permit(requestId, new JsonMap { ["behavior"] = "allow", ["updatedInput"] = input });

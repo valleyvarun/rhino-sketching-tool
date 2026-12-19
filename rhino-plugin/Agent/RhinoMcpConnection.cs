@@ -21,6 +21,49 @@ namespace RhinoSketchingTool
         // A restarted server can reuse its port. Clients still need a fresh MCP transport.
         internal static int Generation { get; private set; }
 
+#if !MAC
+        static uint connectedDocument;
+
+        static void ProtectModel(RhinoDoc doc)
+        {
+            if (doc == null || doc.RuntimeSerialNumber != connectedDocument || doc.IsReadOnly) return;
+            try { ModelHandleProtection.Protect(doc.Path); }
+            catch (Exception ex)
+            {
+                RhinoApp.WriteLine("Crayon could not isolate the model from Rhino script helpers: " + ex.Message);
+            }
+        }
+
+        // Saving can replace the file handle, even while one agent turn is in progress.
+        static void Saved(object sender, DocumentSaveEventArgs e) => ProtectModel(e.Document);
+
+        static void BeforeCommand(object sender, Rhino.Commands.CommandEventArgs e)
+        {
+            if (string.Equals(e.CommandEnglishName, "ScriptEditor", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(e.CommandEnglishName, "RunPythonScript", StringComparison.OrdinalIgnoreCase))
+                ProtectModel(RhinoDoc.ActiveDoc);
+        }
+
+        internal static void StopProtectingModel()
+        {
+            if (connectedDocument == 0) return;
+            connectedDocument = 0;
+            RhinoDoc.EndSaveDocument -= Saved;
+            Rhino.Commands.Command.BeginCommand -= BeforeCommand;
+        }
+
+        static void ConnectModel(RhinoDoc doc)
+        {
+            if (connectedDocument == 0)
+            {
+                RhinoDoc.EndSaveDocument += Saved;
+                Rhino.Commands.Command.BeginCommand += BeforeCommand;
+            }
+            connectedDocument = doc.RuntimeSerialNumber;
+            ProtectModel(doc);
+        }
+#endif
+
         internal static bool CheckInstalled()
         {
             Missing = !PlugIn.PlugInExists(PluginId, out bool loaded, out bool protectedLoad);
@@ -36,6 +79,9 @@ namespace RhinoSketchingTool
                 if (!CheckInstalled()) return "";
                 RhinoDoc doc = RhinoDoc.ActiveDoc;
                 if (doc == null) { Message = "Open a Rhino document to connect RhinoMCP."; return ""; }
+#if !MAC
+                ConnectModel(doc);
+#endif
                 if (PlugIn.Find(PluginId) == null && !PlugIn.LoadPlugIn(PluginId, true, false))
                     throw new InvalidOperationException("Rhino could not load Rhino MCP Platform. Check Rhino's command history.");
                 Assembly assembly = PlugIn.Find(PluginId)?.GetType().Assembly;

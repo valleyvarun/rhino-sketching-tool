@@ -112,14 +112,14 @@ namespace RhinoSketchingTool
 #else
                 info.Arguments = string.Join(" ", args.Select(ClaudeCli.Quote));
 #endif
-                using (Process process = Process.Start(info))
+                using (AgentProcess process = AgentProcess.Start(info))
                 {
                     process.StandardInput.Close();
                     var output = process.StandardOutput.ReadToEndAsync();
                     var errors = process.StandardError.ReadToEndAsync();
                     if (!process.WaitForExit(5000))
                     {
-                        ChildProcess.Stop(process);
+                        process.Stop();
                         return null;
                     }
                     return process.ExitCode == 0 && Task.WaitAll(new Task[] { output, errors }, 1000)

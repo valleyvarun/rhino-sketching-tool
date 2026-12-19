@@ -17,7 +17,15 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (provider === 'claude') {
     if (message.type === 'control_request') {
       output({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response: { account: { email: 'fixture@example.invalid' }, models: [{ value: 'default', displayName: 'Fixture', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'max'] }, { value: 'legacy', displayName: 'Legacy' }] } } });
+    } else if (message.type === 'control_response' && message.response.request_id === 'model-save') {
+      fs.writeFileSync(path.join(process.cwd(), 'claude-save.json'), JSON.stringify(message.response.response));
+      output({ type: 'result', subtype: 'success', session_id: 'claude-session' });
     } else if (message.type === 'user') {
+      if (JSON.stringify(message.message.content).includes('Unsafe save fixture')) {
+        output({ type: 'control_request', request_id: 'model-save', request: { subtype: 'can_use_tool',
+          tool_name: 'mcp__crayon_rhino__run_python', input: { script: 'sc.doc.Save()' } } });
+        return;
+      }
       fs.writeFileSync(path.join(process.cwd(), 'claude-request.json'), JSON.stringify(message));
       output({ type: 'assistant', message: { id: 'claude-text', content: [{ type: 'text', text: 'Claude fixture reply' }] } });
       output({ type: 'result', subtype: 'success', session_id: 'claude-session' });
@@ -55,6 +63,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       if (message.params.input[0].text.includes('MCP transport failure')) {
         notify('item/completed', {threadId:'codex-session', item:{type:'mcpToolCall',id:'mcp-'+turn,server:'crayon_rhino',tool:'get_context',arguments:{},status:'failed',error:{message:'Transport send error: connection refused'}}});
         notify('turn/completed', {threadId:'codex-session',turn:{id:'turn-'+turn,status:'completed'}});
+        break;
+      }
+      if (message.params.input[0].text.includes('Unsafe save fixture')) {
+        output({ id: 'mcp-approval', method: 'mcpServer/elicitation/request', params: { threadId: 'codex-session',
+          serverName: 'crayon_rhino', _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: 'run_command',
+            tool_params: { command: '_-SaveAs' } } } });
         break;
       }
       if (message.params.input[0].text.includes('MCP approval fixture')) {

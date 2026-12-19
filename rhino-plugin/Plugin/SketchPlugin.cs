@@ -61,6 +61,8 @@ namespace RhinoSketchingTool
             RhinoDoc.CloseDocument -= Agent.DocumentClosed;
 #if MAC
             RhinoDoc.ActiveDocumentChanged -= Agent.ActiveDocumentChanged;
+#else
+            RhinoMcpConnection.StopProtectingModel();
 #endif
             Agent.Shutdown();
             Controller.Shutdown();

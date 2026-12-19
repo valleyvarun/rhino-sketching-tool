@@ -31,7 +31,7 @@ namespace RhinoSketchingTool
         public string ConversationId => thread;
         public string Status => stopping ? "stopping" : Transcript.Pending ? "waiting" : pendingInput != null ? "starting" : turn.Length > 0 ? "working" : "idle";
 
-        Process process;
+        AgentProcess process;
         Task<string[]> discovery;
         Launch launch;
         ConcurrentQueue<object> queue = new ConcurrentQueue<object>();
@@ -127,7 +127,7 @@ namespace RhinoSketchingTool
 #if MAC
             MacProcess.Configure(info, args);
 #endif
-            Process started = process = Process.Start(info);
+            AgentProcess started = process = AgentProcess.Start(info);
             ConcurrentQueue<object> target = queue = new ConcurrentQueue<object>();
             lock (errors) errors.Clear();
             new Thread(() => Read(started, target)) { IsBackground = true, Name = "crayon-codex" }.Start();
@@ -153,7 +153,7 @@ namespace RhinoSketchingTool
                 {
                     ["cwd"] = launch.Folder, ["approvalPolicy"] = "on-request",
                     ["sandbox"] = Mode == "acceptEdits" ? "workspace-write" : "read-only",
-                    ["developerInstructions"] = launch.SystemPrompt,
+                    ["developerInstructions"] = launch.Instructions,
                 };
                 if (launch.Model.Length > 0) options["model"] = launch.Model;
                 if (thread.Length > 0) options["threadId"] = thread;
@@ -307,7 +307,7 @@ namespace RhinoSketchingTool
         public void Close()
         {
             discovery = null;
-            Process old = process;
+            AgentProcess old = process;
             process = null;
             initialized = threadReady = threadStarting = stopping = loginPending = SigningIn = false;
             pendingInput = null; turn = ""; stopTime = null;
@@ -317,7 +317,7 @@ namespace RhinoSketchingTool
             waitForModelsUntil = null;
             queue = new ConcurrentQueue<object>();
             Transcript.FinishTurn();
-            ChildProcess.Stop(old);
+            old?.Stop();
         }
 
         public void SignIn()
@@ -356,7 +356,7 @@ namespace RhinoSketchingTool
             catch (Exception ex) { Transcript.AddNotice("Codex stopped responding: " + ex.Message, true); Close(); }
         }
 
-        static void Read(Process source, ConcurrentQueue<object> target)
+        static void Read(AgentProcess source, ConcurrentQueue<object> target)
         {
             try
             {
@@ -368,7 +368,7 @@ namespace RhinoSketchingTool
             catch (Exception) { target.Enqueue(-1); }
         }
 
-        void ReadErrors(Process source)
+        void ReadErrors(AgentProcess source)
         {
             try
             {
@@ -488,12 +488,18 @@ namespace RhinoSketchingTool
             JsonMap meta = Json.Map(data.At("_meta"));
             if (method == "mcpServer/elicitation/request" && Json.Text(meta.At("codex_approval_kind")) == "mcp_tool_call")
             {
-                string key = Json.Write(id);
-                approvals[key] = id;
-                mcpApprovals[key] = data;
                 string tool = Json.Text(meta.At("tool_name"));
                 if (tool.Length == 0) tool = Json.Text(meta.At("tool_title"));
                 JsonMap input = Json.Map(meta.At("tool_params"));
+                if (Json.Text(data.At("serverName")) == McpConfiguration.ServerName && ModelProtection.Blocks(tool, input))
+                {
+                    Write(new JsonMap { ["id"] = id, ["result"] = new JsonMap { ["action"] = "decline", ["content"] = null } });
+                    Transcript.AddNotice(ModelProtection.BlockedMessage, true);
+                    return;
+                }
+                string key = Json.Write(id);
+                approvals[key] = id;
+                mcpApprovals[key] = data;
                 Transcript.AddApproval(key, tool.Length > 0 ? tool : "Rhino tool",
                     input, Json.Text(data.At("message")) + "\n" + Transcript.ToolSummary(input, 4000));
                 return;

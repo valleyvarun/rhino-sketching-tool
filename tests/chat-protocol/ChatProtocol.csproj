@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="../../rhino-plugin/Agent/EffortLevels.cs" Link="EffortLevels.cs" />
     <Compile Include="../../rhino-plugin/Agent/McpConfiguration.cs" Link="McpConfiguration.cs" />
+    <Compile Include="../../rhino-plugin/Agent/ModelProtection.cs" Link="ModelProtection.cs" />
     <Compile Include="../../rhino-plugin/Agent/ChatSession.cs" Link="ChatSession.cs" />
     <Compile Include="../../rhino-plugin/Agent/Providers/CodexSession.cs" Link="CodexSession.cs" />
     <Compile Include="../../rhino-plugin/Agent/IChatSession.cs" Link="IChatSession.cs" />
@@ -20,5 +21,7 @@
     <Compile Include="../../rhino-plugin/Mac/MacProcess.cs" Link="MacProcess.cs" />
     <Compile Include="../../rhino-plugin/Infrastructure/Json.cs" Link="Json.cs" />
     <Compile Include="../../rhino-plugin/Infrastructure/ChildProcess.cs" Link="ChildProcess.cs" />
+    <Compile Include="../../rhino-plugin/Infrastructure/AgentProcess.cs" Link="AgentProcess.cs" />
+    <Compile Include="../../rhino-plugin/Infrastructure/ModelHandleProtection.cs" Link="ModelHandleProtection.cs" />
   </ItemGroup>
 </Project>
