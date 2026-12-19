@@ -213,6 +213,11 @@ go with one prompt; any beyond that are named in the context with `attached: fal
 content the document itself holds is ever sent: a document cannot name a file on the
 computer to be attached.
 
+Crayon compares local Codex CLI versions in the background and prefers the stable
+release when a preview has the same version number. **Locate Codex** and
+`CRAYON_CODEX_PATH` override automatic selection. Crayon reads every page of the
+account's visible models when Codex starts and refreshes the list on account changes.
+
 Codex uses its local `app-server` protocol, including ChatGPT sign-in, model discovery,
 streaming and approval requests. Claude uses its streaming CLI protocol. Installing a
 CLI and signing in is required for that provider; neither is bundled in this plugin.

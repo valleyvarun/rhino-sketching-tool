@@ -34,7 +34,10 @@ internal static class Program
         const string endpoint = "http://localhost:10542/agent";
         string chosenEffort = "high";
         Func<string, Launch> launch = provider => new Launch { Command = new[] { args[0], Path.GetFullPath(args[1]), provider }, Folder = folder, McpUrl = endpoint, Effort = chosenEffort };
-        var codex = new CodexSession(() => launch("codex"));
+        var codex = new CodexSession(() => new Launch
+        {
+            DiscoverCommand = () => launch("codex").Command, Folder = folder, McpUrl = endpoint, Effort = chosenEffort
+        });
         var claude = new ChatSession(() => launch("claude"));
         int codexCompleted = 0, claudeCompleted = 0;
         codex.TurnCompleted += success => { if (success) codexCompleted++; };
@@ -48,7 +51,7 @@ internal static class Program
             codex.Warm();
             Until(codex, () => codex.Account.SignedIn == true && codex.Models.Count > 1);
             codexWorker = Process.GetProcessById(int.Parse(File.ReadAllText(Path.Combine(folder, "codex-child.pid"))));
-            Check(codex.Models.Any(model => model.Value == "fixture-model"), "Codex account and model discovery");
+            Check(codex.Models.Select(model => model.Value).SequenceEqual(new[] { "default", "fixture-first", "fixture-model" }), "Codex discovers all pages in order without duplicate or hidden models");
             Check(EffortLevels.Model(codex.Models, "", "").Efforts.Contains("ultra"), "Codex effort choices follow discovered model capabilities");
             var codexArgs = Json.List(Json.Parse(File.ReadAllText(Path.Combine(folder, "codex-arguments.json")))).Select(Json.Text).ToList();
             Check(codexArgs.Contains("-c") && codexArgs.Any(a => a.StartsWith("mcp_servers.crayon_rhino=") && a.Contains(endpoint)), "Codex receives document-specific MCP config as a single argument");
@@ -69,17 +72,23 @@ internal static class Program
             Check(Json.Text(Json.Map(response.At("result")).At("decision")) == "decline", "Codex denial round trip");
             Check(codex.Transcript.Entries.OfType<AssistantText>().Count() == 1, "Codex final message replaces stream without duplicates");
             Check(codexCompleted == 1, "Codex emits one completed-turn signal");
+            Until(codex, () => codex.Models.Any(model => model.Value == "fixture-updated"));
+            Check(codex.Models.Select(model => model.Value).SequenceEqual(new[] { "default", "fixture-updated", "fixture-model" }), "Codex refreshes models on account change and ignores superseded replies");
             chosenEffort = "";
             codex.SetEffort("default");
             codex.Close();
+            Check(codex.Models.Count == 0 && codex.Account.SignedIn == null && codex.Model.Length == 0, "Closing Codex clears the previous CLI's model and account data");
             Check(codexWorker.WaitForExit(2000), "Codex closes its wrapper child process");
             Check(codex.Send("Continue"), "Codex accepts a resumed turn");
             Until(codex, () => codex.Transcript.Pending);
             var resumed = Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "thread-request.json"))));
             Check(Json.Text(resumed.At("method")) == "thread/resume", "Codex resumes its own conversation after closing");
             var defaultWire = Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "codex-request.json"))));
+            Check(!Json.Map(defaultWire.At("params")).ContainsKey("model") && codex.Model == "fixture-model", "A configured model on a later page avoids fallback when resuming");
             Check(Json.Text(Json.Map(defaultWire.At("params")).At("effort")) == "medium", "Codex Default explicitly resets prior effort to model default");
             codex.Interrupt(); Until(codex, () => codex.Status == "idle");
+            Until(codex, () => codex.Transcript.Entries.OfType<Notice>().Any(n => n.Text.Contains("incomplete model list")));
+            Check(codex.Models.Count == 0, "A repeated cursor cannot publish a partial model list");
             Check(codex.Transcript.Entries.OfType<Approval>().All(a => a.Status != "pending"), "Codex stop clears pending approvals");
             chosenEffort = "high";
             claude.Warm(); Until(claude, () => claude.Account.SignedIn == true);
@@ -181,7 +190,7 @@ internal static class Program
         Directory.CreateDirectory(bin);
         string claude = Path.Combine(bin, "claude"), codex = Path.Combine(bin, "codex");
         File.WriteAllText(claude, "#!/bin/sh\n[ -z \"$CLAUDECODE\" ] || exit 3\ncodex \"$@\"\n");
-        File.WriteAllText(codex, "#!/bin/sh\nprintf '%s\\n' \"$@\" > received-arguments\nexit 17\n");
+        File.WriteAllText(codex, "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'codex-cli 999.0.0'; exit 0; fi\nprintf '%s\\n' \"$@\" > received-arguments\nexit 17\n");
         var runnable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
         File.SetUnixFileMode(claude, runnable);
         File.SetUnixFileMode(codex, runnable);

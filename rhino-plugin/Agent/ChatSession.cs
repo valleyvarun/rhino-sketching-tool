@@ -273,10 +273,11 @@ namespace RhinoSketchingTool
 
     // --------------------------------------------------------------- session
 
-    /// <summary>How to start Claude Code for this plug-in.</summary>
+    /// <summary>How to start an assistant for this plug-in.</summary>
     internal sealed class Launch
     {
         public string[] Command;
+        public Func<string[]> DiscoverCommand; // Optional background search for a compatible CLI.
         public string Folder;          // Claude Code's working folder
         public string SystemPrompt = "";
         public string Model = "";      // empty leaves Claude Code's own settings in charge

@@ -14,6 +14,8 @@ INSTALLER="$STAGED/engine.sh"
 PACKAGE="$(ls "$STAGED"/*.yak 2>/dev/null | head -n 1)"
 VERSION="$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "$INSTALLER" | head -n 1)"
 if [ -z "$PACKAGE" ] || [ -z "$VERSION" ]; then echo "The staged folder has no package, or the installer no version." >&2; exit 2; fi
+CODEX_MINIMUM="$(sed -n 's/^CODEX_MINIMUM="\(.*\)"$/\1/p' "$INSTALLER" | head -n 1)"
+[[ "$CODEX_MINIMUM" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Missing Codex CLI minimum version." >&2; exit 2; }
 
 if [ "$EUID" = 0 ]; then
   bash "$INSTALLER" 2>&1 | grep -q "Open the Crayon installer in Finder" || exit 1
@@ -105,7 +107,14 @@ EOF
 [ "$1" = read ] || exit 1
 sed -n "/<key>$3<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}" "$2.plist" 2>/dev/null | head -n 1 | grep .
 EOF
-  # The publishers' installers: each puts its program in ~/.local/bin, unless the test is "offline".
+  cat > "$W/bin/plutil" <<'EOF'
+#!/bin/bash
+[ "$1 $2 $3 $4 $5" = "-extract version raw -o -" ] || exit 1
+sed -n 's/^{"version":"\([^"]*\)"}$/\1/p' "$6"
+EOF
+  # Keep the registry lookup separate from downloads of the publishers' installers.
+  echo "$CODEX_MINIMUM" > "$W/state/codex-latest"
+  echo "$CODEX_MINIMUM" > "$W/state/codex-delivered"
   cat > "$W/bin/curl" <<'EOF'
 #!/bin/bash
 url=""; out=""
@@ -113,16 +122,30 @@ while [ $# -gt 0 ]; do
   case "$1" in -o) shift; out="$1" ;; http*) url="$1" ;; esac
   shift
 done
+if [ "$url" = 'https://registry.npmjs.org/@openai%2fcodex/latest' ]; then
+  echo "$url" >> "$FAKE_STATE/registry"
+  [ -f "$FAKE_STATE/offline" ] && exit 6
+  printf '{"version":"%s"}\n' "$(cat "$FAKE_STATE/codex-latest")" > "$out"
+  exit 0
+fi
 echo "curl $url" >> "$FAKE_STATE/downloads"
 [ -f "$FAKE_STATE/offline" ] && exit 6
 case "$url" in
-  *claude*) name=claude ;;
-  *codex*) name=codex ;;
+  *claude*) name=claude; display='claude 1.0' ;;
+  https://chatgpt.com/codex/install.sh) name=codex; display="codex-cli $(cat "$FAKE_STATE/codex-delivered")" ;;
   *) exit 22 ;;
 esac
-printf '#!/bin/sh\nmkdir -p "$HOME/.local/bin"\nprintf "#!/bin/sh\\necho %s 1.0\\n" > "$HOME/.local/bin/%s"\nchmod +x "$HOME/.local/bin/%s"\necho "installed %s"\n' "$name" "$name" "$name" "$name" > "$out"
+printf '#!/bin/sh\n' > "$out"
+if [ "$name" = codex ]; then printf 'echo "$*" > "$FAKE_STATE/codex-args"\n' >> "$out"; fi
+printf 'mkdir -p "$HOME/.local/bin"\nprintf "#!/bin/sh\\necho %s\\n" > "$HOME/.local/bin/%s"\nchmod +x "$HOME/.local/bin/%s"\necho "installed %s"\n' "$display" "$name" "$name" "$name" >> "$out"
 EOF
   chmod +x "$RHINO/Contents/Resources/bin/yak" "$W/bin/"*
+}
+
+fake_codex() {
+  mkdir -p "$(dirname "$1")"
+  printf '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho "codex-cli %s"\n' "$2" > "$1"
+  chmod +x "$1"
 }
 
 # Runs the installer in the pretend Mac, with nobody at the keyboard. Sets OUTPUT and STATUS.
@@ -166,6 +189,9 @@ check "the installed plug-in is the one in the package" same_as_package
 check "RhinoMCP was installed through Yak" [ -f "$PACKAGES/Rhino-MCP-Platform/manifest.txt" ]
 check "Claude Code was installed with its installer" [ -x "$W/home/.local/bin/claude" ]
 check "Codex was installed with its installer" [ -x "$W/home/.local/bin/codex" ]
+check "requests the latest stable CLI" ran "--release latest" codex-args
+check "checks the installed Codex version" says "codex ($CODEX_MINIMUM)"
+check "fresh installs check the current stable release" ran "registry.npmjs.org" registry
 check "says it is installed" says "Crayon $VERSION is installed."
 check "with nobody at the keyboard, Rhino is not opened" [ ! -f "$W/state/opened" ]
 check "a log was kept" [ -n "$(ls "$W/home/Library/Logs/Crayon/" 2>/dev/null)" ]
@@ -174,16 +200,80 @@ check "preserves macOS quarantine metadata" [ ! -f "$W/state/xattr" ]
 
 echo
 echo "Setup run again on the same Mac"
-rm -f "$W/state/downloads" "$W/state/yak-installs"
+rm -f "$W/state/downloads" "$W/state/yak-installs" "$W/state/registry"
 echo "left over from before" > "$PACKAGES/crayon-rhino/$VERSION/stale-file.txt"
 setup
 check "finishes without error" status_is 0
 check "reuses RhinoMCP" says "RhinoMCP 0.4.0 is already installed."
 check "reuses Claude Code and Codex" says "Codex is already installed"
+check "checks the latest stable Codex release" ran "registry.npmjs.org" registry
 check "downloads nothing" [ ! -f "$W/state/downloads" ]
 check "does not ask Yak for RhinoMCP again" never_ran "Rhino-MCP-Platform" yak-installs
 check "replaces the installed version's files (nothing stale left)" [ ! -e "$PACKAGES/crayon-rhino/$VERSION/stale-file.txt" ]
 check "Crayon is still the version Rhino loads" installed
+
+echo
+echo "A working Codex can be reused offline, even if PATH points to an older copy"
+touch "$W/state/offline"
+fake_codex "$W/bin/codex" 0.99.0
+fake_codex "$W/home/.codex/bin/codex" 0.179.0-alpha.5.9
+fake_codex "$W/home/.codex/packages/standalone/current/bin/codex" 0.179.0-alpha.5.10
+fake_codex "$W/home/.cursor/extensions/openai.chatgpt-2/bin/macos-aarch64/codex" 0.179.0
+fake_codex "$W/home/.vscode/extensions/openai.chatgpt-1/bin/darwin-arm64/codex" 0.178.0
+setup
+check "offline reinstallation succeeds" status_is 0
+check "uses the newest version and prefers stable over a preview with the same numbers" says "macos-aarch64/codex (0.179.0)"
+check "does not attempt to download an installer" [ ! -f "$W/state/downloads" ]
+echo x86_64 > "$W/state/arch"
+setup
+check "Intel skips arm64 editor copies and detects the newer standalone preview" says "standalone/current/bin/codex (0.179.0-alpha.5.10)"
+
+echo
+echo "Codex needs updating even though the first executable is on PATH"
+new_world
+fake_codex "$W/bin/codex" 0.99.0
+fake_codex "$W/home/.nvm/versions/node/v20/bin/codex" "$CODEX_MINIMUM-alpha.5.1"
+setup
+check "updates a preview below the minimum through the official installer" ran 'https://chatgpt.com/codex/install.sh' downloads
+check "detects the newest available Node-managed copy" says "Updating Codex $CODEX_MINIMUM-alpha.5.1"
+check "verifies the new copy even when PATH still points to the old one" says ".local/bin/codex ($CODEX_MINIMUM)"
+check "finishes the Crayon install" installed
+
+echo
+echo "The registry announces a newer stable Codex"
+rm -f "$W/state/downloads"
+echo 0.180.0 > "$W/state/codex-latest"
+echo 0.180.0 > "$W/state/codex-delivered"
+setup
+check "updates a compatible CLI to the newer stable release" says "Updating Codex $CODEX_MINIMUM to 0.180.0"
+check "verifies the update" says ".local/bin/codex (0.180.0)"
+check "does not reinstall Claude Code" never_ran "claude.ai" downloads
+rm -f "$W/state/downloads"
+echo 0.181.0-alpha.1 > "$W/state/codex-latest"
+setup
+check "ignores registry data that does not describe a stable version" [ ! -f "$W/state/downloads" ]
+echo 0.181.0 > "$W/state/codex-latest"
+echo original > "$PACKAGES/crayon-rhino/$VERSION/RhinoSketchingTool.rhp"
+setup
+check "fails when the publisher installer leaves a stale version" status_is 1
+check "explains the required version" says "Codex CLI 0.181.0 or later"
+check "leaves Crayon untouched" grep -qx original "$PACKAGES/crayon-rhino/$VERSION/RhinoSketchingTool.rhp"
+
+echo
+echo "Fresh installations and old CLIs must reach the advertised stable version"
+new_world
+echo 0.180.0 > "$W/state/codex-latest"
+setup
+check "a first install at the offline minimum is rejected when a newer stable version is known" status_is 1
+check "shows which version the publisher needs to deliver" says "Codex CLI 0.180.0 or later"
+check "does not install Crayon prematurely" not_installed
+fake_codex "$W/home/.local/bin/codex" 0.157.0
+setup
+check "an upgrade from 0.157.0 must reach the stable release too" status_is 1
+check "recognizes the old CLI" says "Updating Codex 0.157.0 to 0.180.0"
+echo 0.180.0 > "$W/state/codex-delivered"
+setup
+check "retry succeeds with the stable CLI" installed
 
 echo
 echo "An older Crayon and an older RhinoMCP are installed"

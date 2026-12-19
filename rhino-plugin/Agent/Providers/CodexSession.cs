@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using JsonMap = System.Collections.Generic.Dictionary<string, object>;
 
 namespace RhinoSketchingTool
@@ -31,6 +32,7 @@ namespace RhinoSketchingTool
         public string Status => stopping ? "stopping" : Transcript.Pending ? "waiting" : pendingInput != null ? "starting" : turn.Length > 0 ? "working" : "idle";
 
         Process process;
+        Task<string[]> discovery;
         Launch launch;
         ConcurrentQueue<object> queue = new ConcurrentQueue<object>();
         readonly Dictionary<string, string> requests = new Dictionary<string, string>();
@@ -39,6 +41,9 @@ namespace RhinoSketchingTool
         readonly Dictionary<string, AssistantText> texts = new Dictionary<string, AssistantText>();
         readonly Dictionary<string, ToolCall> calls = new Dictionary<string, ToolCall>();
         readonly Queue<string> errors = new Queue<string>();
+        readonly HashSet<string> modelCursors = new HashSet<string>();
+        List<ModelChoice> modelPages;
+        DateTime? waitForModelsUntil;
         List<object> pendingInput;
         string thread = "", turn = "";
         bool initialized, threadReady, threadStarting, stopping, loginPending;
@@ -76,51 +81,66 @@ namespace RhinoSketchingTool
 
         bool Start(bool quiet)
         {
-            if (process != null) return true;
+            if (process != null || discovery != null) return true;
             try
             {
                 launch = prepare();
                 Mode = string.IsNullOrEmpty(launch.Mode) ? "default" : launch.Mode;
                 MissingCli = false;
-                Directory.CreateDirectory(launch.Folder);
-                var args = launch.Command.Skip(1).Concat(new[] { "app-server", "--listen", "stdio://" })
-                    .Concat(McpConfiguration.CodexArguments(launch.McpUrl));
-#if MAC
-                var info = new ProcessStartInfo(launch.Command[0])
-#else
-                var info = new ProcessStartInfo(launch.Command[0], string.Join(" ", args.Select(ClaudeCli.Quote)))
-#endif
+                // Rhino settings and document state belong on the UI thread. Only version
+                // probes run in the background. Poll starts the server if still wanted.
+                if (launch.DiscoverCommand != null)
                 {
-                    WorkingDirectory = launch.Folder, UseShellExecute = false, CreateNoWindow = true,
-                    RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                    StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-                };
-#if MAC
-                MacProcess.Configure(info, args);
-#endif
-                Process started = process = Process.Start(info);
-                ConcurrentQueue<object> target = queue = new ConcurrentQueue<object>();
-                lock (errors) errors.Clear();
-                new Thread(() => Read(started, target)) { IsBackground = true, Name = "crayon-codex" }.Start();
-                new Thread(() => ReadErrors(started)) { IsBackground = true, Name = "crayon-codex-errors" }.Start();
-                Request("initialize", new JsonMap
-                {
-                    ["clientInfo"] = new JsonMap
-                    {
-                        ["name"] = "crayon_rhino", ["title"] = "Crayon for Rhino",
-                        ["version"] = typeof(CodexSession).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion,
-                    },
-                    ["capabilities"] = new JsonMap { ["experimentalApi"] = false, ["requestAttestation"] = false },
-                });
+                    discovery = Task.Run(launch.DiscoverCommand);
+                    return true;
+                }
+                Connect();
                 return true;
             }
-            catch (Exception ex)
+            catch (Exception ex) { return StartFailed(ex, quiet); }
+        }
+
+        bool StartFailed(Exception ex, bool quiet)
+        {
+            MissingCli = ex is LaunchException;
+            if (!quiet) Transcript.AddNotice("Codex could not start: " + ex.Message, true);
+            Close();
+            return false;
+        }
+
+        void Connect()
+        {
+            if (launch.Command == null) throw new LaunchException(CodexCli.InstallHint);
+            Directory.CreateDirectory(launch.Folder);
+            var args = launch.Command.Skip(1).Concat(new[] { "app-server", "--listen", "stdio://" })
+                .Concat(McpConfiguration.CodexArguments(launch.McpUrl));
+#if MAC
+            var info = new ProcessStartInfo(launch.Command[0])
+#else
+            var info = new ProcessStartInfo(launch.Command[0], string.Join(" ", args.Select(ClaudeCli.Quote)))
+#endif
             {
-                MissingCli = ex is LaunchException;
-                if (!quiet) Transcript.AddNotice("Codex could not start: " + ex.Message, true);
-                Close();
-                return false;
-            }
+                WorkingDirectory = launch.Folder, UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            };
+#if MAC
+            MacProcess.Configure(info, args);
+#endif
+            Process started = process = Process.Start(info);
+            ConcurrentQueue<object> target = queue = new ConcurrentQueue<object>();
+            lock (errors) errors.Clear();
+            new Thread(() => Read(started, target)) { IsBackground = true, Name = "crayon-codex" }.Start();
+            new Thread(() => ReadErrors(started)) { IsBackground = true, Name = "crayon-codex-errors" }.Start();
+            Request("initialize", new JsonMap
+            {
+                ["clientInfo"] = new JsonMap
+                {
+                    ["name"] = "crayon_rhino", ["title"] = "Crayon for Rhino",
+                    ["version"] = typeof(CodexSession).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion,
+                },
+                ["capabilities"] = new JsonMap { ["experimentalApi"] = false, ["requestAttestation"] = false },
+            });
         }
 
         void ContinueSend()
@@ -140,6 +160,14 @@ namespace RhinoSketchingTool
                 Request(thread.Length > 0 ? "thread/resume" : "thread/start", options);
                 return;
             }
+            // A thread can start before the configured model's page arrives. Allow discovery
+            // to finish, but never block a turn indefinitely on an unresponsive catalogue.
+            if (modelPages != null)
+            {
+                if (!waitForModelsUntil.HasValue) waitForModelsUntil = DateTime.UtcNow.AddSeconds(2);
+                if (DateTime.UtcNow < waitForModelsUntil.Value) return;
+            }
+            waitForModelsUntil = null;
             var parameters = new JsonMap
             {
                 ["threadId"] = thread, ["input"] = pendingInput,
@@ -157,6 +185,60 @@ namespace RhinoSketchingTool
         }
 
         bool toldFallback;
+
+        void ClearDiscovery()
+        {
+            // Replies for a previous account may still be queued in the same process.
+            foreach (string id in requests.Where(p => p.Value == "account/read" || p.Value == "model/list").Select(p => p.Key).ToList())
+                requests.Remove(id);
+            Account = new Account();
+            Models = new List<ModelChoice>();
+            modelPages = null;
+            modelCursors.Clear();
+            toldFallback = false;
+        }
+
+        void RefreshDiscovery()
+        {
+            ClearDiscovery();
+            modelPages = new List<ModelChoice>();
+            Request("account/read", new JsonMap { ["refreshToken"] = false });
+            Request("model/list", new JsonMap());
+        }
+
+        void ReadModelPage(JsonMap result)
+        {
+            // Only publish a complete list. A partial list could incorrectly trigger ChosenModel's fallback.
+            object cursor = result.At("nextCursor");
+            string next = Json.Text(cursor);
+            if (!(result.At("data") is List<object> data) || (cursor != null && !(cursor is string))
+                || (next.Length > 0 && !modelCursors.Add(next)))
+            {
+                modelPages = null;
+                Transcript.AddNotice("Codex returned an incomplete model list.");
+                return;
+            }
+            foreach (var m in data.Select(Json.Map))
+            {
+                string value = Json.Text(m.At("model")), label = Json.Text(m.At("displayName"));
+                if (value.Length == 0 || (m.At("hidden") is bool hidden && hidden) || modelPages.Any(item => item.Value == value)) continue;
+                modelPages.Add(new ModelChoice
+                {
+                    Value = value, Label = label.Length > 0 ? label : value, Description = Json.Text(m.At("description")), Resolved = value,
+                    IsDefault = m.At("isDefault") is bool isDefault && isDefault,
+                    DefaultEffort = Json.Text(m.At("defaultReasoningEffort")),
+                    Efforts = Json.List(m.At("supportedReasoningEfforts")).Select(Json.Map).Select(option => Json.Text(option.At("reasoningEffort"))).Where(effort => effort.Length > 0).Distinct().ToList()
+                });
+            }
+            if (next.Length > 0)
+            {
+                Request("model/list", new JsonMap { ["cursor"] = next });
+                return;
+            }
+            modelPages.Insert(0, new ModelChoice { Value = "default", Label = "Default", Description = "Use your Codex settings" });
+            Models = modelPages;
+            modelPages = null;
+        }
 
         // "Default" is whatever Codex's own settings (~/.codex/config.toml) name. If that is a
         // model this account is not offered (it is missing from the account's model list,
@@ -224,11 +306,15 @@ namespace RhinoSketchingTool
 
         public void Close()
         {
+            discovery = null;
             Process old = process;
             process = null;
             initialized = threadReady = threadStarting = stopping = loginPending = SigningIn = false;
             pendingInput = null; turn = ""; stopTime = null;
             requests.Clear(); approvals.Clear(); mcpApprovals.Clear();
+            ClearDiscovery();
+            Model = Version = "";
+            waitForModelsUntil = null;
             queue = new ConcurrentQueue<object>();
             Transcript.FinishTurn();
             ChildProcess.Stop(old);
@@ -296,6 +382,17 @@ namespace RhinoSketchingTool
         public bool Poll(int budget = 400)
         {
             bool changed = false;
+            if (discovery != null && discovery.IsCompleted)
+            {
+                changed = true;
+                try
+                {
+                    launch.Command = discovery.GetAwaiter().GetResult();
+                    discovery = null;
+                    Connect();
+                }
+                catch (Exception ex) { StartFailed(ex, pendingInput == null && !loginPending); }
+            }
             ConcurrentQueue<object> reading = queue;
             for (int i = 0; i < budget && reading == queue && reading.TryDequeue(out object item); i++)
             {
@@ -311,6 +408,8 @@ namespace RhinoSketchingTool
             }
             if (stopTime.HasValue && (DateTime.UtcNow - stopTime.Value).TotalSeconds > 6)
             { Close(); Transcript.AddNotice("Stopped."); changed = true; }
+            if (waitForModelsUntil.HasValue && (modelPages == null || DateTime.UtcNow >= waitForModelsUntil.Value))
+            { ContinueSend(); changed = true; }
             return changed;
         }
 
@@ -331,6 +430,7 @@ namespace RhinoSketchingTool
             {
                 Transcript.AddNotice("Codex: " + Json.Text(error.At("message")), true);
                 if (method == "initialize") { Close(); return; }
+                if (method == "model/list") modelPages = null;
                 if (method == "account/login/start") SigningIn = false;
                 if (method == "turn/start" || method.StartsWith("thread/")) { pendingInput = null; turn = ""; threadStarting = false; }
                 return;
@@ -342,8 +442,7 @@ namespace RhinoSketchingTool
                     initialized = true;
                     Version = Json.Text(result.At("userAgent"));
                     Write(new JsonMap { ["method"] = "initialized", ["params"] = new JsonMap() });
-                    Request("account/read", new JsonMap { ["refreshToken"] = false });
-                    Request("model/list", new JsonMap());
+                    RefreshDiscovery();
                     if (loginPending) BeginLogin();
                     ContinueSend();
                     break;
@@ -352,11 +451,7 @@ namespace RhinoSketchingTool
                     Account = new Account { SignedIn = result.At("account") != null, Email = Json.Text(account.At("email")), Plan = Json.Text(account.At("type")) == "apiKey" ? "API key" : Json.Text(account.At("planType")) };
                     break;
                 case "model/list":
-                    Models = Json.List(result.At("data")).Select(Json.Map).Where(m => !(m.At("hidden") is bool hidden && hidden)).Select(m => new ModelChoice { Value = Json.Text(m.At("model")), Label = Json.Text(m.At("displayName")), Description = Json.Text(m.At("description")), Resolved = Json.Text(m.At("model")),
-                        IsDefault = m.At("isDefault") is bool isDefault && isDefault,
-                        DefaultEffort = Json.Text(m.At("defaultReasoningEffort")),
-                        Efforts = Json.List(m.At("supportedReasoningEfforts")).Select(Json.Map).Select(option => Json.Text(option.At("reasoningEffort"))).Where(effort => effort.Length > 0).Distinct().ToList() }).ToList();
-                    Models.Insert(0, new ModelChoice { Value = "default", Label = "Default", Description = "Use your Codex settings" });
+                    ReadModelPage(result);
                     break;
                 case "thread/start": case "thread/resume":
                     thread = Json.Text(Json.Map(result.At("thread")).At("id"));
@@ -379,6 +474,8 @@ namespace RhinoSketchingTool
                     }
                     break;
                 case "account/logout":
+                    ClearDiscovery();
+                    Model = "";
                     Account = new Account { SignedIn = false };
                     threadReady = false; thread = "";
                     Transcript.AddNotice("Signed out of Codex.");
@@ -430,10 +527,9 @@ namespace RhinoSketchingTool
                 case "account/login/completed":
                     SigningIn = false;
                     if (data.At("success") is bool success && !success) Transcript.AddNotice("Sign-in did not finish: " + Json.Text(data.At("error")), true);
-                    Request("account/read", new JsonMap { ["refreshToken"] = false });
-                    Request("model/list", new JsonMap());
+                    RefreshDiscovery();
                     break;
-                case "account/updated": Request("account/read", new JsonMap { ["refreshToken"] = false }); break;
+                case "account/updated": RefreshDiscovery(); break;
                 case "turn/started": pendingInput = null; turn = Json.Text(Json.Map(data.At("turn")).At("id")); break;
                 case "turn/completed":
                     JsonMap finished = Json.Map(data.At("turn"));

@@ -328,9 +328,7 @@ namespace RhinoSketchingTool
             connectionGenerations[provider] = RhinoMcpConnection.Generation;
             bool isCodex = provider == "codex";
             string cli = Settings.GetString(isCodex ? "CodexCli" : "AgentCli", "");
-            string[] command = isCodex ? CodexCli.Find(cli) : ClaudeCli.Find(cli);
-            if (command == null) throw new LaunchException(provider == "codex" ? CodexCli.InstallHint : ClaudeCli.InstallHint);
-            var launch = new Launch { Command = command, Folder = Folder(), McpUrl = endpoint,
+            var launch = new Launch { Folder = Folder(), McpUrl = endpoint,
                 Effort = Settings.GetString(isCodex ? "CodexEffort" : "AgentEffort", ""),
                 SystemPrompt = SystemPrompt + (endpoint.Length > 0
                     ? "RhinoMCP is configured as crayon_rhino for this Rhino document. Use its MCP tools to inspect and edit this model. " +
@@ -339,6 +337,8 @@ namespace RhinoSketchingTool
                     : "RhinoMCP is unavailable. You cannot inspect or edit the Rhino model. Tell the user: " + RhinoMcpConnection.Message),
                 Model = Settings.GetString(isCodex ? "CodexModel" : "AgentModel", ""),
                 Mode = Settings.GetString(isCodex ? "CodexMode" : "AgentMode", "") };
+            if (isCodex) launch.DiscoverCommand = () => CodexCli.Find(cli);
+            else launch.Command = ClaudeCli.Find(cli) ?? throw new LaunchException(ClaudeCli.InstallHint);
             launch.DisallowedTools.Add("AskUserQuestion"); // questions are asked in the chat itself: there is no form for them
             return launch;
         }

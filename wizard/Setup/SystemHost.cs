@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using Microsoft.Win32;
 using RhinoSketchingTool;
 
@@ -79,7 +80,7 @@ namespace CrayonSetup
                 finally { foreach (var p in all) p.Dispose(); }
             }
         }
-        public static string[] AgentCommand(string provider) => provider == "claude" ? ClaudeCli.Find("") : CodexCli.Find("");
+        public static string[] AgentCommand(string provider) => provider == "claude" ? ClaudeCli.Find("") : CodexCli.FindLatest();
         public static bool HasWebView()
         {
             foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
@@ -122,16 +123,100 @@ namespace CrayonSetup
         static string PowerShell => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
         public async Task EnsureAgent(string provider, CancellationToken token)
         {
-            string[] command = AgentCommand(provider);
-            if (command == null)
+            async Task Install()
             {
                 string script = Path.Combine(Work, provider + "-install.ps1");
                 await Download(provider == "claude" ? "https://claude.ai/install.ps1" : "https://chatgpt.com/codex/install.ps1", script, token);
-                await Run(new[] { PowerShell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script }, token);
+                var args = new[] { PowerShell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script };
+                if (provider == "codex") args = args.Concat(new[] { "-Release", "latest" }).ToArray();
+                await Run(args, token);
+            }
+            if (provider == "codex")
+            {
+                await EnsureCodex(() => CodexVersion(token), () => CodexRelease(token), Install,
+                    message => File.AppendAllText(Log, message + "\r\n"), token);
+                return;
+            }
+            string[] command = AgentCommand(provider);
+            if (command == null)
+            {
+                await Install();
                 command = AgentCommand(provider);
             }
             if (command == null) throw new InvalidOperationException("The " + provider + " installation could not be found. Retry setup after checking your internet connection.");
             await Run(command.Concat(new[] { "--version" }).ToArray(), token);
+        }
+
+        async Task<string> CodexVersion(CancellationToken token)
+        {
+            // Discovery can run several candidate executables. Keep it off the wizard's UI thread.
+            string[] command = await Task.Run(() => AgentCommand("codex"), token);
+            if (command == null) return null;
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                timeout.CancelAfter(TimeSpan.FromSeconds(15));
+                try { return await Run(command.Concat(new[] { "--version" }).ToArray(), timeout.Token); }
+                catch (Exception e) when (!token.IsCancellationRequested &&
+                    (e is InvalidOperationException || e is System.ComponentModel.Win32Exception || e is OperationCanceledException))
+                {
+                    File.AppendAllText(Log, "Codex version check failed. " + e.Message + "\r\n");
+                    return null;
+                }
+            }
+        }
+
+        static async Task<string> CodexRelease(CancellationToken token)
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            using (var handler = new HttpClientHandler { AllowAutoRedirect = false, DefaultProxyCredentials = CredentialCache.DefaultCredentials })
+            using (var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4), MaxResponseContentBufferSize = 65536 })
+            using (var response = await client.GetAsync("https://registry.npmjs.org/@openai%2fcodex/latest", token))
+            {
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadAsStringAsync();
+            }
+        }
+
+        internal static async Task EnsureCodex(Func<Task<string>> probe, Func<Task<string>> release, Func<Task> install,
+            Action<string> log, CancellationToken token)
+        {
+            string installed = await probe();
+            string required = CodexCli.MinimumVersion;
+            // npm supplies a comparison only. The official installer downloads the release.
+            try
+            {
+                var metadata = new JavaScriptSerializer().DeserializeObject(await release()) as Dictionary<string, object>;
+                if (metadata == null || !metadata.TryGetValue("version", out object value) || !(value is string latest) ||
+                    !System.Text.RegularExpressions.Regex.IsMatch(latest, @"\A[0-9]+\.[0-9]+\.[0-9]+\z") || !Version.TryParse(latest, out _))
+                    throw new InvalidDataException("Invalid Codex release metadata.");
+                if (CodexCli.IsCompatible(latest)) required = latest;
+            }
+            catch (Exception e) when (!token.IsCancellationRequested &&
+                (e is HttpRequestException || e is IOException || e is InvalidDataException || e is OperationCanceledException ||
+                 e is ArgumentException || e is InvalidOperationException))
+            {
+                log("Could not check the latest Codex release. Checking against the supported minimum. " + e.Message);
+            }
+
+            token.ThrowIfCancellationRequested();
+            if (CodexCli.IsCompatible(installed, required)) return;
+            log("Installing the latest Codex CLI. Required version " + required + " or later.");
+            try { await install(); }
+            catch (Exception e) when (!token.IsCancellationRequested &&
+                (e is HttpRequestException || e is IOException || e is InvalidOperationException ||
+                 e is System.ComponentModel.Win32Exception || e is OperationCanceledException))
+            {
+                string error = "Setup could not install the latest Codex CLI. Check your connection and click Retry.";
+                log(error + " " + e.Message);
+                throw new InvalidOperationException(error, e);
+            }
+            string updated = await probe();
+            if (updated == null || !CodexCli.IsCompatible(updated, required))
+            {
+                string error = "Setup could not verify Codex CLI " + required + " or later. Update Codex CLI and click Retry.";
+                log(error);
+                throw new InvalidOperationException(error);
+            }
         }
         // Whatever Crayon is already there is replaced; see CrayonPackage. Off the window's thread.
         public Task InstallPlugin(CancellationToken token) => Task.Run(() =>

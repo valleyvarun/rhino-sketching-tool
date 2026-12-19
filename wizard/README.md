@@ -13,7 +13,9 @@ the PNG and Windows icon are rendered from that same artwork.
   windows are already gone is given up to two minutes to finish closing.
 - Installs WebView2 if missing, using Microsoft's signed Evergreen bootstrapper.
 - Installs or upgrades Rhino-MCP-Platform to at least 0.4.0 through Rhino's own Yak tool.
-- Reuses Claude Code and Codex when available; otherwise runs their official native installers.
+- Installs Claude Code if missing. For Codex, setup compares installed versions with the
+  latest stable release reported by npm, runs OpenAI's installer when needed and checks
+  the result. If npm is unreachable, setup uses the minimum version in `CodexCli.cs`.
 - Installs the bundled Crayon package for the current Windows user, replacing whatever Crayon
   is already there (see below), then checks that Rhino's next start loads exactly that file.
 - Offers to open Rhino. Crayon shows its sidebar automatically on first load and connects RhinoMCP when an agent opens.

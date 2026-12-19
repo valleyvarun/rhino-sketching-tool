@@ -13,6 +13,7 @@ VERSION="@VERSION@"
 PACKAGE_FILE="@PACKAGE_FILE@"
 PACKAGE_SHA256="@PACKAGE_SHA256@"
 PLUGIN_SHA256="@PLUGIN_SHA256@"
+CODEX_MINIMUM="@CODEX_MINIMUM@"
 
 PACKAGE_NAME="crayon-rhino"
 PLUGIN_FILE="RhinoSketchingTool.rhp"
@@ -22,6 +23,7 @@ MCP_MINIMUM="0.4.0"
 PACKAGE_SERVER="https://yak.rhino3d.com"
 CLAUDE_INSTALLER="https://claude.ai/install.sh"
 CODEX_INSTALLER="https://chatgpt.com/codex/install.sh"
+CODEX_LATEST="https://registry.npmjs.org/@openai%2fcodex/latest"
 
 HERE="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 RHINO=""
@@ -222,45 +224,143 @@ find_program() {
 }
 
 find_claude() { find_program claude "$HOME/.claude/local/claude"; }
-find_codex()  { find_program codex "$HOME/.codex/bin/codex"; }
 
-# run_installer LABEL URL INTERPRETER: download a publisher's installer, then run it.
+# Compare numeric cores. A preview of a release precedes the stable release.
+codex_at_least() {
+  local i x y LC_ALL=C
+  local -a have want
+  [ -n "$1" ] && version_at_least "${1%%-*}" "${2%%-*}" || return 1
+  if [ "${1%%-*}" != "${2%%-*}" ] || [[ "$1" != *-* ]]; then return 0; fi
+  [[ "$2" == *-* ]] || return 1
+  # Both are previews of the same release. Compare alpha.10 after alpha.9.
+  IFS=. read -r -a have <<< "${1#*-}"
+  IFS=. read -r -a want <<< "${2#*-}"
+  for ((i=0; i<${#want[@]}; i++)); do
+    x="${have[$i]}"; y="${want[$i]}"
+    [ "$x" = "$y" ] && continue
+    if [[ "$x" =~ ^[0-9]+$ && "$y" =~ ^[0-9]+$ ]]; then [ "$x" -gt "$y" ]; else [[ "$x" > "$y" ]]; fi
+    return
+  done
+  return 0
+}
+
+# A broken launcher should not hold up the whole install. Give npm wrappers
+# their own bin folder on PATH so they can find the matching Node executable.
+probe_codex() {
+  local pid start="$SECONDS" line pattern='^(codex(-cli)?[[:space:]]+)?v?([0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?)(\+[a-zA-Z0-9.-]+)?[[:space:]]*$'
+  PATH="${1%/*}:$2" "$1" --version </dev/null > "$WORK/codex-version" 2>> "$LOG" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ $((SECONDS - start)) -ge 5 ]; then
+      kill -KILL "$pid" 2>/dev/null
+      break
+    fi
+    sleep 0.1
+  done
+  wait "$pid" 2>/dev/null || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ $pattern ]]; then printf '%s' "${BASH_REMATCH[3]}"; return 0; fi
+  done < "$WORK/codex-version"
+  return 1
+}
+
+# Check every known location. PATH can contain an old launcher even after a
+# successful update to ~/.local/bin, and the editor may bundle a newer copy.
+find_codex() {
+  local root="${CRAYON_SETUP_TEST_ROOT:-}" folder editor build candidate seen version search="$PATH"
+  local -a folders builds candidates checked
+  CODEX_PROGRAM=""
+  CODEX_VERSION=""
+  IFS=: read -r -a folders <<< "$PATH"
+  folders+=("$HOME/.local/bin" "$root/opt/homebrew/bin" "$root/usr/local/bin"
+            "$HOME/.npm-global/bin" "$HOME/.volta/bin" "$HOME/.bun/bin"
+            "$HOME"/.nvm/versions/node/*/bin "$HOME/bin" "$HOME/.codex/bin"
+            "$HOME/.codex/packages/standalone/current/bin"
+            "$root/Applications/Codex.app/Contents/Resources" "$HOME/Applications/Codex.app/Contents/Resources")
+  if [ -n "$CODEX_HOME" ]; then folders+=("$CODEX_HOME/bin" "$CODEX_HOME/packages/standalone/current/bin"); fi
+  if [ -n "$CODEX_INSTALL_DIR" ]; then folders+=("$CODEX_INSTALL_DIR"); fi
+  if [[ "$CRAYON_CODEX_PATH" == /* ]]; then candidates+=("$CRAYON_CODEX_PATH"); fi
+  for folder in "${folders[@]}"; do
+    [[ "$folder" == /* ]] && [ -d "$folder" ] || continue
+    candidates+=("$folder/codex")
+    search="$search:$folder"
+  done
+  if [ "$(uname -m)" = arm64 ] || [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then
+    builds=(macos-aarch64 darwin-arm64)
+  fi
+  builds+=(macos-x86_64 darwin-x64)
+  for editor in .vscode .vscode-insiders .cursor .windsurf; do
+    for build in "${builds[@]}"; do
+      candidates+=("$HOME/$editor"/extensions/openai.chatgpt-*/bin/"$build"/codex)
+    done
+  done
+  for candidate in "${candidates[@]}"; do
+    [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+    for seen in "${checked[@]}"; do [ "$candidate" -ef "$seen" ] && continue 2; done
+    checked+=("$candidate")
+    version="$(probe_codex "$candidate" "$search")" || continue
+    if ! codex_at_least "$CODEX_VERSION" "$version"; then
+      CODEX_PROGRAM="$candidate"
+      CODEX_VERSION="$version"
+    fi
+  done
+}
+
+# This check is optional. The installer still works offline with a compatible
+# CLI. The registry supplies a version number only, never an installer URL.
+latest_codex() {
+  local version
+  curl --proto '=https' --tlsv1.2 --connect-timeout 2 --max-time 5 --max-filesize 65536 -fsS \
+    "$CODEX_LATEST" -o "$WORK/codex.json" 2>> "$LOG" || return 1
+  version="$(plutil -extract version raw -o - "$WORK/codex.json" 2>> "$LOG")" || return 1
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  printf '%s' "$version"
+}
+
+# run_installer LABEL URL INTERPRETER [ARGS...]: download a publisher's installer, then run it.
 run_installer() {
   local label="$1" url="$2" interpreter="$3" script status
+  shift 3
   script="$WORK/install-$$-$RANDOM.sh"
   say "   Installing $label with its own installer: $url"
   if ! curl --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 180 --retry 2 -fsSL "$url" -o "$script" 2>> "$LOG"; then
     fail "$label's installer could not be downloaded. Check your internet connection and reopen the Crayon installer."
   fi
-  "$interpreter" "$script" </dev/null 2>&1 | tee -a "$LOG" | sed 's/^/     /'
+  "$interpreter" "$script" "$@" </dev/null 2>&1 | tee -a "$LOG" | sed 's/^/     /'
   status="${PIPESTATUS[0]}"
   note "$label installer exit code: $status"
   [ "$status" = 0 ]
 }
 
 ensure_agents() {
-  local claude codex missing=""
+  local claude latest required="$CODEX_MINIMUM"
   claude="$(find_claude)"
-  codex="$(find_codex)"
-  if [ -n "$claude" ]; then say "   Claude Code is already installed: $claude"; else missing="Claude Code"; fi
-  if [ -n "$codex" ]; then say "   Codex is already installed: $codex"; else missing="${missing:+$missing and }Codex"; fi
-  if [ -z "$missing" ]; then return 0; fi
-
-  say "   Installing $missing for this Mac account."
-
-  if [ -z "$claude" ]; then
+  if [ -n "$claude" ]; then
+    say "   Claude Code is already installed: $claude"
+  else
     run_installer "Claude Code" "$CLAUDE_INSTALLER" bash || fail "Claude Code setup failed. Check your internet connection and reopen the Crayon installer."
     claude="$(find_claude)"
     if [ -n "$claude" ]; then say "   Claude Code is installed: $claude"
     else fail "Claude Code was not found after its setup finished. Install Claude Code from claude.com/claude-code and reopen the Crayon installer."; fi
   fi
-  if [ -z "$codex" ]; then
-    run_installer "Codex" "$CODEX_INSTALLER" sh || fail "Codex setup failed. Check your internet connection and reopen the Crayon installer."
-    codex="$(find_codex)"
-    if [ -n "$codex" ]; then say "   Codex is installed: $codex"
-    else fail "Codex was not found after its setup finished. Install Codex CLI from developers.openai.com/codex/cli and reopen the Crayon installer."; fi
+
+  find_codex
+  if latest="$(latest_codex)"; then
+    if version_at_least "$latest" "$required"; then required="$latest"; fi
+  else
+    note "Codex update check unavailable. Checking against the supported minimum."
   fi
-  return 0
+  if codex_at_least "$CODEX_VERSION" "$required"; then
+    say "   Codex is already installed: $CODEX_PROGRAM ($CODEX_VERSION)"
+    return 0
+  fi
+  if [ -n "$CODEX_VERSION" ]; then say "   Updating Codex $CODEX_VERSION to $required or later."; fi
+  run_installer "Codex" "$CODEX_INSTALLER" sh --release latest || fail "Codex setup failed. Check your internet connection and reopen the Crayon installer."
+  find_codex
+  if ! codex_at_least "$CODEX_VERSION" "$required"; then
+    fail "Codex CLI $required or later is required. Install it from developers.openai.com/codex/cli and reopen the Crayon installer."
+  fi
+  say "   Codex is installed: $CODEX_PROGRAM ($CODEX_VERSION)"
 }
 
 # ------------------------------------------------------------------ Crayon
@@ -340,7 +440,7 @@ if [ "$(uname -s)" != "Darwin" ]; then
   echo "This sets up Crayon in Rhino 8 for Mac. On Windows, use CrayonSetup.exe instead."
   exit 1
 fi
-case "$VERSION$PACKAGE_FILE$PACKAGE_SHA256$PLUGIN_SHA256" in
+case "$VERSION$PACKAGE_FILE$PACKAGE_SHA256$PLUGIN_SHA256$CODEX_MINIMUM" in
   *@*) echo "This is the template of the installer, not the installer. Build the download with mac/scripts/Build.ps1."; exit 1 ;;
 esac
 case "$VERSION" in

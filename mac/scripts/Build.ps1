@@ -85,7 +85,12 @@ try {
 # Scripts in a component travel together. Apple Installer invokes postinstall.
 Copy-Item -LiteralPath $yak.FullName -Destination $scripts
 $engine = [IO.File]::ReadAllText((Join-Path $macRoot 'installer/engine.sh'))
+$codexSource = [IO.File]::ReadAllText((Join-Path $repoRoot 'rhino-plugin/Agent/Providers/CodexCli.cs'))
+if ($codexSource -notmatch 'public const string MinimumVersion = "(\d+\.\d+\.\d+)";') {
+    throw 'Could not read the shared Codex CLI minimum version.'
+}
 $values = @{
+    '@CODEX_MINIMUM@' = $Matches[1]
     '@VERSION@' = $Version
     '@PACKAGE_FILE@' = $yak.Name
     '@PACKAGE_SHA256@' = (Get-FileHash -LiteralPath $yak.FullName -Algorithm SHA256).Hash

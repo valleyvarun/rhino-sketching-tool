@@ -92,9 +92,16 @@ namespace RhinoSketchingTool
             catch (IOException)
             {
             }
-            targets.Add(Path.Combine(package, "bin", "claude.exe"));
-            targets.Add(Path.Combine(package, "claude.exe"));
-            targets.Add(Path.Combine(package, "cli.js"));
+            // The same helper resolves Codex launchers. A missing npm target must
+            // never start a different assistant installed in the same directory.
+            if (Path.GetFileNameWithoutExtension(shim).Equals("codex", StringComparison.OrdinalIgnoreCase))
+                targets.Add(Path.Combine(folder, "node_modules", "@openai", "codex", "bin", "codex.js"));
+            else
+            {
+                targets.Add(Path.Combine(package, "bin", "claude.exe"));
+                targets.Add(Path.Combine(package, "claude.exe"));
+                targets.Add(Path.Combine(package, "cli.js"));
+            }
 
             string node = Path.Combine(folder, "node.exe");
             if (!File.Exists(node)) node = OnPath("node.exe", Environment.GetEnvironmentVariable("PATH"));

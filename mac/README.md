@@ -6,7 +6,7 @@ Crayon adds a drawing toolbar and an Agent, Sketch and Layers panel to Rhino. Cr
 
 Quit Rhino, open [CrayonSetup.pkg](dist/CrayonSetup.pkg), and follow the installer. After setup, open Rhino and enter `Crayon` at the command line.
 
-Setup installs and verifies the Crayon plug-in for the current user. It activates the bundled version even if a higher-numbered preview was previously installed. It reuses or installs Claude Code and Codex, and sets up RhinoMCP on supported Macs. Choose your assistant and sign in when you first use Agent in Rhino. Setup logs are in `~/Library/Logs/Crayon`. To uninstall Crayon, remove `crayon-rhino` in Rhino's Package Manager and restart Rhino.
+Setup installs and verifies the Crayon plug-in for the current user. It activates the bundled version even if a higher-numbered preview was previously installed. It installs Claude Code if missing and sets up RhinoMCP on supported Macs. Setup checks for the latest stable Codex CLI and verifies the installed version. If the release check is unavailable, setup can reuse a compatible copy. Choose your assistant and sign in when you first use Agent in Rhino. Setup logs are in `~/Library/Logs/Crayon`. To uninstall Crayon, remove `crayon-rhino` in Rhino's Package Manager and restart Rhino.
 
 ## Drawing and chat
 

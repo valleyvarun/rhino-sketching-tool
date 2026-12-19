@@ -20,6 +20,16 @@ Once it finishes, open Rhino and type **`Crayon`**.
 
 Publisher signing, Mac verification and build instructions are in the [Mac guide](mac/README.md).
 
+## Codex updates
+
+Both installers check for the latest stable Codex CLI and verify the version after
+updating. If the release check is unavailable, setup can reuse a compatible copy.
+Run setup again to check for updates.
+
+Crayon compares the versions it finds on your computer when it starts Codex.
+A path you chose with **Locate Codex** or set in `CRAYON_CODEX_PATH` takes priority.
+The model menu lists the models Codex offers to your signed-in account.
+
 ## What to try
 
 - **Comments** lets you attach up to eight files. Use the paperclip in the text box

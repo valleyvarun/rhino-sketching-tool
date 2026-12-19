@@ -67,6 +67,8 @@ class Program
   h=new FakeHost{RhinoRunning=true,RhinoClosing=true,ExitsAfterChecks=6};Check(await Run(h)&&h.Calls.Contains("plugin"),"Setup waits for a Rhino that is already closing");
   h=new FakeHost{RhinoRunning=true,RhinoClosing=true};Check(!await Run(h,0.05)&&h.Calls.Count==0,"A Rhino that never finishes closing still blocks installation");
   var clock=System.Diagnostics.Stopwatch.StartNew();h=new FakeHost{RhinoRunning=true};Check(!await Run(h)&&clock.Elapsed.TotalSeconds<5,"An open Rhino is reported at once, without waiting");
+  CodexCliTests.Run(Check);
+  await CodexInstallTests.Run(Check);
   PackageTests.Run(Check);
   Check(!SystemHost.HasPackage("Rhino-MCP-Platform (0.3.9)","Rhino-MCP-Platform",new Version(0,4,0)),"Outdated RhinoMCP requires an upgrade");
   Check(!SystemHost.HasPackage("Fake-Rhino-MCP-Platform (0.4.0)","Rhino-MCP-Platform",new Version(0,4,0)),"Package detection requires an exact name");

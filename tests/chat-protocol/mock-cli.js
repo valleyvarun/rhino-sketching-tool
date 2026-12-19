@@ -10,6 +10,8 @@ fs.writeFileSync(path.join(process.cwd(), provider + '-child.pid'), String(worke
 const output = message => process.stdout.write(JSON.stringify(message) + '\n');
 const notify = (method, params) => output({ method, params });
 let turn = 0;
+const fixtureModel = { model: 'fixture-model', displayName: 'Fixture', description: 'Test model', isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: ['low','medium','high','xhigh','ultra'].map(reasoningEffort => ({reasoningEffort, description: ''})) };
+let accountChanged = false, staleReply, repeatCursor = false;
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const message = JSON.parse(line);
   if (provider === 'claude') {
@@ -26,7 +28,21 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   switch (message.method) {
     case 'initialize': reply({ userAgent: 'Codex fixture' }); break;
     case 'account/read': reply({ account: { type: 'chatgpt', email: 'fixture@example.invalid', planType: 'plus' } }); break;
-    case 'model/list': reply({ data: [{ model: 'fixture-model', displayName: 'Fixture', description: 'Test model', isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: ['low','medium','high','xhigh','ultra'].map(reasoningEffort => ({reasoningEffort, description: ''})) }] }); break;
+    case 'model/list':
+      if (repeatCursor) {
+        reply({ data: [{ model: 'fixture-incomplete' }], nextCursor: 'loop' });
+      } else if (accountChanged && !staleReply) {
+        staleReply = reply;
+        notify('account/updated', {});
+      } else if (accountChanged) {
+        staleReply({ data: [{ model: 'fixture-stale' }] });
+        reply({ data: [{ model: 'fixture-updated' }, fixtureModel] });
+      } else if (!message.params.cursor) {
+        reply({ data: [{ model: 'fixture-first' }, { model: 'fixture-hidden', hidden: true }], nextCursor: 'fixture-next' });
+      } else if (message.params.cursor === 'fixture-next') {
+        reply({ data: [fixtureModel, { model: 'fixture-first' }], nextCursor: null });
+      } else throw new Error('Unexpected model cursor');
+      break;
     case 'thread/start':
     case 'thread/resume':
       fs.writeFileSync(path.join(process.cwd(), 'thread-request.json'), JSON.stringify(message));
@@ -50,7 +66,10 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       output({ id: 73, method: 'item/commandExecution/requestApproval', params: { threadId: 'codex-session', turnId: 'turn-' + turn, itemId: 'command-' + turn, command: 'fixture-command', reason: 'Test approval' } });
       break;
     case 'turn/interrupt':
-      reply({}); notify('turn/completed', { threadId: 'codex-session', turn: { id: 'turn-' + turn, status: 'interrupted' } }); break;
+      reply({}); notify('turn/completed', { threadId: 'codex-session', turn: { id: 'turn-' + turn, status: 'interrupted' } });
+      repeatCursor = true;
+      notify('account/updated', {});
+      break;
     default:
       if (message.id === 'mcp-approval' && message.result) {
         fs.writeFileSync(path.join(process.cwd(),'mcp-approval-response.json'),JSON.stringify(message));
@@ -62,6 +81,8 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
         fs.writeFileSync(path.join(process.cwd(), 'approval-response.json'), JSON.stringify(message));
         notify('item/completed', { threadId: 'codex-session', item: { type: 'agentMessage', id: 'text-' + turn, text: 'Codex fixture reply' } });
         notify('turn/completed', { threadId: 'codex-session', turn: { id: 'turn-' + turn, status: 'completed' } });
+        accountChanged = true;
+        notify('account/updated', {});
       }
   }
 });
