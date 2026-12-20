@@ -34,12 +34,7 @@ internal static class LiveMcp
                     // The harness is authorized only to create these boxes in its own blank test document.
                     bool exact = (approval.ToolName.Contains("run_command") || approval.ToolName == "Run Rhino Command")
                         && Json.Text(approval.Input.At("command")) == macro;
-                    if (!exact)
-                    {
-                        var field = typeof(CodexSession).GetField("mcpApprovals", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                        var pending = (System.Collections.Generic.Dictionary<string, System.Collections.Generic.Dictionary<string,object>>)field.GetValue(session);
-                        if (pending.TryGetValue(approval.RequestId, out var raw)) report("REQUEST " + Json.Write(raw));
-                    }
+                    if (!exact) report("REQUEST " + Json.Write(approval.Input));
                     session.Answer(approval.RequestId, exact ? "allow" : "deny");
                     report((exact ? "PASS approved exact test macro: " : "DENIED unexpected request: ") + approval.ToolName);
                     if (exact) approved = true;

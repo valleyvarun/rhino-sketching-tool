@@ -133,26 +133,33 @@ own choice; changes apply to the next prompt and preserve the conversation. Choo
 **Default** to remove the override (Codex uses the model's advertised default).
 Models that do not advertise effort support show only Default.
 
-### Saving a model after agent edits
+### Editing files and saving the model
 
-Use **Save** in Rhino as usual. Both Codex and Claude work on the open document
-through `crayon_rhino`. Their working directory is Crayon's own `agent` folder
-under Application Data on Windows or Application Support on Mac. Attach reference
-files directly if the assistant needs them.
+Tell the agent which files or folders to work on. Both providers start in the
+saved model's folder. Crayon uses its own `agent` folder when the model is
+unsaved or its folder is unavailable. You can still work in other folders,
+even if RhinoMCP is disconnected or the model is already read-only.
 
-`Agent/ModelProtection.cs` supplies the guide for new and resumed chats. It tells
-the agent to leave edits undoable and unsaved, keep the model open and leave the
-file, permissions and lock files alone. Crayon disables the document save, open,
-close and new tools on its MCP connection. It also declines recognizable file
-operations in command and script approvals that reach the panel. Review scripts
-before allowing them, as these checks cannot interpret arbitrary code.
+Use the permission menu beside the model name to choose how Codex works.
+In a narrow panel, open the model menu and look under **Permissions**.
+Crayon remembers your choice.
+
+- **Ask before edits** asks for permission to write files.
+- **Edit project files** allows edits in the working folder and asks for
+  additional access elsewhere. Review the paths in chat and allow access for
+  the turn or the chat, or decline it.
+- **Full access** lets Codex edit files and run commands with network access
+  wherever your account has permission. Choose it only for work you trust.
+
+Claude Code keeps its own permission modes and sends tool requests to the chat.
+Both providers can use Rhino's document tools. Crayon asks them to edit and save
+the active model through Rhino and leave its file lock and write access intact.
 
 On Windows, Crayon passes only the required communication pipes to its agent
 processes. Rhino can also start its own script helpers. For the connected model,
 Crayon clears the Windows handle inheritance flag so those helpers cannot keep
-the model open across a save. Rhino keeps its own write lock. If Rhino already
-reports the document as read-only, Crayon pauses new prompts and keeps the draft.
-Protect unsaved edits before closing any document already in that state.
+the model open across a save. Rhino keeps its own write lock. Crayon warns you
+if Rhino reports that a writable document became read-only during a turn.
 
 ### Annotation groups
 

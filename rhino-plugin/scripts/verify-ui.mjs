@@ -101,7 +101,8 @@ try {
   assert.equal(await evaluate('document.querySelector("#chooser [data-provider=claude]").disabled'), false, 'the chooser is usable again when shown again');
   const state = { provider: 'codex', providerChosen: true, providerLabel: 'Codex', status: 'idle', model: 'gpt-5.5', chosen: 'default',
     models: [{ value: 'default', label: 'Default', description: '', resolved: 'gpt-5.5' }, { value: 'gpt-5.5', label: 'GPT-5.5', description: 'Most capable' }],
-    modes: [['default', 'Ask before edits'], ['auto', 'Edit automatically']], mode: 'default', ids: [], entries: [], attachments: [], folder: 'model', folderPath: 'C:/model', signedIn: true, email: 'Signed in with ChatGPT' };
+    modes: [['default', 'Ask before edits'], ['acceptEdits', 'Edit project files', 'Ask for access to other folders.'], ['fullAccess', 'Full access', 'Edit files and run commands with network access across this computer.']],
+    mode: 'default', ids: [], entries: [], attachments: [], folder: 'model', folderPath: 'C:/model', signedIn: true, email: 'Signed in with ChatGPT' };
   await evaluate('crayon.state(' + JSON.stringify(state) + ')');
   assert(await evaluate('document.querySelector("#chatText").getBoundingClientRect().height >= 30'), 'composer input collapsed after provider choice');
   assert.equal(await evaluate('document.querySelector("#hello").hidden'), false, 'empty chat shows the welcome');
@@ -122,8 +123,13 @@ try {
     assert.equal((await take())[0].type, 'stop');
     await evaluate('crayon.state({status:"idle"}); document.dispatchEvent(new PointerEvent("pointerdown", {bubbles:true}))');
   }
-  await evaluate('crayon.take(); document.querySelector("#modeBtn").click(); document.querySelector("#modeMenu [data-mode=auto]").click()');
-  assert.deepEqual((await take()).map((a) => a.type + ':' + a.value), ['mode:auto']);
+  await evaluate('crayon.take(); document.querySelector("#modeBtn").click()');
+  assert.match(await evaluate('document.querySelector("#modeMenu [data-mode=fullAccess] small").textContent'), /network access/);
+  await sleep(200);
+  await screenshot('codex-permissions');
+  await evaluate('document.querySelector("#modeMenu [data-mode=fullAccess]").click()');
+  assert.deepEqual((await take()).map((a) => a.type + ':' + a.value), ['mode:fullAccess']);
+  assert.equal(await evaluate('document.querySelector("#modeLabel").textContent'), 'Full access');
   await evaluate('document.querySelector("#chatUpload").click()');
   assert.equal((await take())[0].type, 'attach');
   state.attachments = [{ id: 'test-file', name: 'An attached drawing reference.png' }];
@@ -164,7 +170,16 @@ try {
   assert(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'chat overflows narrow sidebar');
   for (const width of [150, 200, 260]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height: 680, deviceScaleFactor: 1, mobile: false });
+    // Let the page handle resize (which closes any open menu) before clicking.
+    await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     assert(await evaluate('document.querySelector("#modelLabel").getBoundingClientRect().width >= 24'), 'the model name is readable at ' + width + ' px');
+    const menu = width <= 240 ? 'model' : 'mode';
+    await evaluate('document.querySelector("#' + menu + 'Btn").click()');
+    await sleep(200);
+    await screenshot('codex-permissions-' + width);
+    assert(await evaluate('Array.from(document.querySelectorAll("#' + menu + 'Menu [data-mode] b")).filter(b => b.offsetWidth && b.scrollWidth <= b.clientWidth).length === 3'),
+      'all permission labels are readable at ' + width + ' px');
+    await evaluate('document.querySelector("#' + menu + 'Btn").click()');
   }
   await call('Emulation.setDeviceMetricsOverride', { width: 260, height: 680, deviceScaleFactor: 1, mobile: false });
   await evaluate('crayon.state({reset:true, status:"working", thinking:true, ids:[90,91],entries:[{id:90,kind:"user",text:"Make ten boxes",chips:[{kind:"sketch",label:"Group 2"}]},{id:91,kind:"ask",name:"run_command",text:"Create ten boxes in Rhino",status:"pending",request:"mcp-request"}]});');
@@ -178,6 +193,7 @@ try {
   assert.equal(await evaluate('document.querySelector(".ag-ai").classList.contains("thinking")'), true, 'the loop runs while the agent works');
   assert.equal(await evaluate('document.querySelector(".ag-think").textContent'), 'Thinking');
   await screenshot('mcp-approval');
+  assert.equal(await evaluate('document.querySelector("[data-answer=allow]").textContent'), 'Allow once');
   await evaluate('crayon.take(); document.querySelector("[data-answer=allow]").click()');
   const approvalAction = (await take())[0];
   assert.equal(approvalAction.type, 'answer');
@@ -187,6 +203,11 @@ try {
   assert.equal(await evaluate('document.querySelector(".ag-ai").classList.contains("settle")'), true, 'the loop draws itself once when the reply is done');
   assert.match(await evaluate('document.querySelector(".ag-step.err").title'), /connection refused/);
   assert.equal(await evaluate('document.querySelectorAll(".ag-note.err").length'), 1);
+  await evaluate('crayon.state({status:"waiting",ids:[90,94],entries:[{id:94,kind:"ask",name:"additional access",text:"write C:/game/gltf",status:"pending",request:"file-permissions",forTurn:true}]});');
+  assert.equal(await evaluate('document.querySelector("[data-answer=allow]").textContent'), 'Allow for turn');
+  await evaluate('crayon.take(); document.querySelector("[data-answer=always]").click()');
+  assert.deepEqual((await take()).map(a => [a.type, a.request, a.decision]), [['answer', 'file-permissions', 'always']]);
+  await evaluate('crayon.state({status:"idle",ids:[90]})');
   await evaluate('crayon.state({historyOpen:true, current:"b", history:[{id:"b",title:"Make ten boxes",updated:Date.now()},{id:"a",title:"Earlier chat",updated:Date.now()-86400000}]})');
   assert.equal(await evaluate('document.querySelectorAll("#chatHist [data-hist]").length'), 2);
   assert.equal(await evaluate('document.querySelector("#chatThread").hidden'), true, 'History replaces the conversation while open');

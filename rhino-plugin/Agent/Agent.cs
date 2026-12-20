@@ -10,7 +10,7 @@ namespace RhinoSketchingTool
 {
     /// <summary>
     /// Provider selection, independent conversation settings, and pending attachments.
-    /// Each CLI uses its own account in Crayon's scratch folder.
+    /// Each CLI uses its own account and starts beside the saved model when possible.
     /// </summary>
     internal static class Agent
     {
@@ -35,13 +35,14 @@ namespace RhinoSketchingTool
         public static string Provider { get; private set; } = "claude";
         public static bool ProviderChosen { get; private set; }
         static uint document;
-        static readonly Dictionary<string, string> endpoints = new Dictionary<string, string>();
-        static readonly Dictionary<string, int> connectionGenerations = new Dictionary<string, int>();
+        static readonly Dictionary<string, (string Endpoint, int Generation, string Folder)> connections =
+            new Dictionary<string, (string, int, string)>();
         sealed class PromptGroup
         {
             internal uint Document;
             internal Transcript Transcript;
             internal int Entry;
+            internal bool WasReadOnly;
             internal bool HideUsed;
             internal DrawingContextSnapshot Context;
         }
@@ -64,7 +65,8 @@ namespace RhinoSketchingTool
             if (doc == null) return;
             if (doc.IsReadOnly)
             {
-                prompt.Transcript.AddNotice("Rhino reports this document is read-only. Protect any unsaved work before closing it. Crayon will leave the file and its lock alone.", true);
+                if (!prompt.WasReadOnly)
+                    prompt.Transcript.AddNotice("Rhino now reports this document is read-only. Protect any unsaved work before closing it.", true);
                 return;
             }
             if (!success) return;
@@ -80,9 +82,9 @@ namespace RhinoSketchingTool
         public static string Label => Provider == "codex" ? "Codex" : "Claude Code";
         public static IChatSession Session => Provider == "codex" ? (IChatSession)codex : claude;
         public static List<ChatAttachment> Attachments => files[Provider];
-        public static string[][] Modes => Provider == "codex"
-            ? new[] { new[] { "default", "Ask before edits" }, new[] { "acceptEdits", "Edit workspace files" } }
-            : ChatSession.Modes;
+        public static string[][] Modes => Provider == "codex" ? CodexSession.Modes : ChatSession.Modes;
+        // Avoid probing a network share on every streamed update to the chat.
+        internal static string WorkingFolder => connections.TryGetValue(Provider, out var active) ? active.Folder : "";
 
         public static void Choose(string provider)
         {
@@ -106,8 +108,9 @@ namespace RhinoSketchingTool
         internal static void EnsureConnection()
         {
             string endpoint = RhinoMcpConnection.PrepareEndpoint();
-            if (Session.Transcript.McpConnectionFailed || !endpoints.TryGetValue(Provider, out string previous) || previous != endpoint
-                || !connectionGenerations.TryGetValue(Provider, out int generation) || generation != RhinoMcpConnection.Generation)
+            // A first save or Save As can move the project without switching documents.
+            if (Session.Transcript.McpConnectionFailed || !connections.TryGetValue(Provider, out var previous)
+                || previous.Endpoint != endpoint || previous.Generation != RhinoMcpConnection.Generation || previous.Folder != Folder())
             {
                 Session.Close();
                 Session.Transcript.McpConnectionFailed = false;
@@ -253,17 +256,12 @@ namespace RhinoSketchingTool
             CheckDocument();
             if (!ProviderChosen || Session.Status != "idle") return false;
             RhinoDoc doc = RhinoDoc.ActiveDoc;
-            if (doc?.IsReadOnly == true)
-            {
-                Session.Transcript.AddNotice("Rhino has this document open read-only. Crayon paused the agent because edits cannot be saved in place. Your message is still in the composer.", true);
-                return false;
-            }
             ValidateEffort();
             EnsureConnection();
             var state = AnnotationGroups.Read(doc);
             var context = DrawingContext.Capture(doc);
             var prompt = new PromptGroup { Document = doc?.RuntimeSerialNumber ?? 0, Transcript = Session.Transcript,
-                Entry = Session.Transcript.Entries.Count, HideUsed = state.HideUsed, Context = context };
+                Entry = Session.Transcript.Entries.Count, WasReadOnly = doc?.IsReadOnly == true, HideUsed = state.HideUsed, Context = context };
             var sending = new List<ChatAttachment>(Attachments);
             // Both before the context is written out: it says what each file and picture is attached as.
             sending.AddRange(CommentFiles(doc, context));
@@ -271,7 +269,7 @@ namespace RhinoSketchingTool
             if (!Session.Send(text, sending, context.Text)) return false;
             prompts[Provider] = prompt;
             Attachments.Clear();
-            Sent(doc);
+            if (!prompt.WasReadOnly) Sent(doc);
             return true;
         }
 
@@ -318,7 +316,7 @@ namespace RhinoSketchingTool
             set => Settings.SetString(Provider == "codex" ? "CodexModel" : "AgentModel", value);
         }
 
-        /// <summary>How Claude Code asks before acting. Empty follows its own settings.</summary>
+        /// <summary>Permission mode for the selected provider.</summary>
         public static string Mode
         {
             get => Settings.GetString(Provider == "codex" ? "CodexMode" : "AgentMode", "");
@@ -335,17 +333,17 @@ namespace RhinoSketchingTool
         static Launch Prepare(string provider)
         {
             string endpoint = RhinoMcpConnection.PrepareEndpoint();
-            endpoints[provider] = endpoint;
-            connectionGenerations[provider] = RhinoMcpConnection.Generation;
+            string folder = Folder();
+            connections[provider] = (endpoint, RhinoMcpConnection.Generation, folder);
             bool isCodex = provider == "codex";
             string cli = Settings.GetString(isCodex ? "CodexCli" : "AgentCli", "");
-            var launch = new Launch { Folder = Folder(), McpUrl = endpoint,
+            var launch = new Launch { Folder = folder, McpUrl = endpoint,
                 Effort = Settings.GetString(isCodex ? "CodexEffort" : "AgentEffort", ""),
                 SystemPrompt = SystemPrompt + (endpoint.Length > 0
                     ? "RhinoMCP is configured as crayon_rhino for this Rhino document. Use its MCP tools to inspect and edit this model. " +
                       "Use crayon_rhino instead of other Rhino servers: it is bound to the user's current document. Verify tool results before claiming success. " +
-                      "If tools are unavailable, report the connection failure instead of pretending to see or change the model."
-                    : "RhinoMCP is unavailable. You cannot inspect or edit the Rhino model. Tell the user: " + RhinoMcpConnection.Message),
+                      "If a Rhino tool fails, report the failure and continue any independent file work."
+                    : "RhinoMCP is unavailable. If the task needs the live Rhino model, explain this issue and continue any independent file work. " + RhinoMcpConnection.Message),
                 Model = Settings.GetString(isCodex ? "CodexModel" : "AgentModel", ""),
                 Mode = Settings.GetString(isCodex ? "CodexMode" : "AgentMode", "") };
             if (isCodex) launch.DiscoverCommand = () => CodexCli.Find(cli);
@@ -370,6 +368,7 @@ namespace RhinoSketchingTool
             if (current == document) return;
             claude.Reset();
             codex.Reset();
+            connections.Clear();
             prompts.Clear();
             foreach (var attachments in files.Values) attachments.Clear();
             document = current;
@@ -380,6 +379,7 @@ namespace RhinoSketchingTool
             uint current = RhinoDoc.ActiveDoc?.RuntimeSerialNumber ?? 0;
             if (current == document) return;
             claude.Reset(); codex.Reset();
+            connections.Clear();
             prompts.Clear();
             document = current;
         }
@@ -389,6 +389,7 @@ namespace RhinoSketchingTool
             if (e.DocumentSerialNumber != document) return;
             RhinoMcpConnection.StopProtectingModel();
             claude.Reset(); codex.Reset();
+            connections.Clear();
             prompts.Clear();
             document = 0;
         }
@@ -401,9 +402,15 @@ namespace RhinoSketchingTool
             if (ProviderChosen) Session.Warm();
         }
 
-        /// <summary>Keep CLI working files and workspace write access out of the model's directory.</summary>
+        /// <summary>Start in the model folder. Unsaved models need a working folder too.</summary>
         internal static string Folder()
         {
+            string path = RhinoDoc.ActiveDoc?.Path;
+            if (!string.IsNullOrEmpty(path) && Path.IsPathRooted(path))
+            {
+                string folder = Path.GetDirectoryName(path);
+                if (Directory.Exists(folder)) return folder;
+            }
 #if MAC
             return Path.Combine(MacProcess.ApplicationSupport, "Crayon", "agent");
 #else

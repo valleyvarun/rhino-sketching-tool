@@ -227,13 +227,15 @@ namespace RhinoSketchingTool
             {
                 menu.Items.Add(Item(session.SigningIn ? "Signing in…" : "Sign in to " + (Agent.Provider == "codex" ? "ChatGPT" : "Claude") + "...", () => session.SignIn()));
             }
-            // How Claude asks before acting: the one in force is ticked.
+            // How the selected assistant asks before acting.
             menu.Items.Add(new SeparatorMenuItem());
             string current = CurrentMode();
             foreach (string[] mode in Agent.Modes)
             {
                 string key = mode[0];
-                menu.Items.Add(Item((key == current ? "✓ " : "    ") + mode[1], () => { Agent.Mode = key; session.SetMode(key); }));
+                var choice = Item((key == current ? "✓ " : "    ") + mode[1], () => { Agent.Mode = key; session.SetMode(key); });
+                if (mode.Length > 2) choice.ToolTip = mode[2];
+                menu.Items.Add(choice);
             }
             menu.Items.Add(new SeparatorMenuItem());
             menu.Items.Add(Item("Locate " + Agent.Label + "...", Locate));
@@ -485,7 +487,8 @@ namespace RhinoSketchingTool
             var answered = new Label { TextColor = Muted, Visible = false };
 
             var buttons = new StackLayout { Orientation = Orientation.Horizontal, Spacing = 6 };
-            foreach (string[] choice in new[] { new[] { "Allow", "allow", "Allow this once" }, new[] { "For chat", "always", "Allow " + name + " for the rest of this chat" }, new[] { "Deny", "deny", "Do not allow it" } })
+            string[] allow = approval.ForTurn ? new[] { "For turn", "allow", "Allow for this turn" } : new[] { "Allow", "allow", "Allow this once" };
+            foreach (string[] choice in new[] { allow, new[] { "For chat", "always", "Allow " + name + " for the rest of this chat" }, new[] { "Deny", "deny", "Do not allow it" } })
             {
                 string decision = choice[1];
                 var button = new Button { Text = choice[0], ToolTip = choice[2] };

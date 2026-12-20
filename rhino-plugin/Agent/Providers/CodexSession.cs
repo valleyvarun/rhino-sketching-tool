@@ -19,6 +19,13 @@ namespace RhinoSketchingTool
     /// </summary>
     internal sealed class CodexSession : IChatSession
     {
+        public static readonly string[][] Modes =
+        {
+            new[] { "default", "Ask before edits" },
+            new[] { "acceptEdits", "Edit project files", "Ask for access to other folders." },
+            new[] { "fullAccess", "Full access", "Edit files and run commands with network access across this computer." }
+        };
+
         readonly Func<Launch> prepare;
         public Transcript Transcript { get; private set; } = new Transcript();
         public string Model { get; private set; } = "";
@@ -36,8 +43,7 @@ namespace RhinoSketchingTool
         Launch launch;
         ConcurrentQueue<object> queue = new ConcurrentQueue<object>();
         readonly Dictionary<string, string> requests = new Dictionary<string, string>();
-        readonly Dictionary<string, object> approvals = new Dictionary<string, object>();
-        readonly Dictionary<string, JsonMap> mcpApprovals = new Dictionary<string, JsonMap>();
+        readonly Dictionary<string, (object Id, string Method)> approvals = new Dictionary<string, (object, string)>();
         readonly Dictionary<string, AssistantText> texts = new Dictionary<string, AssistantText>();
         readonly Dictionary<string, ToolCall> calls = new Dictionary<string, ToolCall>();
         readonly Queue<string> errors = new Queue<string>();
@@ -143,6 +149,25 @@ namespace RhinoSketchingTool
             });
         }
 
+        // The thread and turn APIs use different names for the same setting.
+        // Keep unrestricted commands opt-in, including for existing project users.
+        (string Name, JsonMap Policy) Sandbox()
+        {
+            switch (Mode)
+            {
+                case "fullAccess":
+                    return ("danger-full-access", new JsonMap { ["type"] = "dangerFullAccess" });
+                case "acceptEdits":
+                    return ("workspace-write", new JsonMap
+                    {
+                        ["type"] = "workspaceWrite", ["writableRoots"] = new[] { launch.Folder },
+                        ["networkAccess"] = false, ["excludeTmpdirEnvVar"] = false, ["excludeSlashTmp"] = false,
+                    });
+                default:
+                    return ("read-only", new JsonMap { ["type"] = "readOnly", ["networkAccess"] = false });
+            }
+        }
+
         void ContinueSend()
         {
             if (!initialized || pendingInput == null || threadStarting) return;
@@ -152,7 +177,7 @@ namespace RhinoSketchingTool
                 var options = new JsonMap
                 {
                     ["cwd"] = launch.Folder, ["approvalPolicy"] = "on-request",
-                    ["sandbox"] = Mode == "acceptEdits" ? "workspace-write" : "read-only",
+                    ["sandbox"] = Sandbox().Name,
                     ["developerInstructions"] = launch.Instructions,
                 };
                 if (launch.Model.Length > 0) options["model"] = launch.Model;
@@ -172,9 +197,7 @@ namespace RhinoSketchingTool
             {
                 ["threadId"] = thread, ["input"] = pendingInput,
                 ["approvalPolicy"] = "on-request",
-                ["sandboxPolicy"] = Mode == "acceptEdits"
-                    ? new JsonMap { ["type"] = "workspaceWrite", ["writableRoots"] = new List<object> { launch.Folder }, ["networkAccess"] = false, ["excludeTmpdirEnvVar"] = false, ["excludeSlashTmp"] = false }
-                    : new JsonMap { ["type"] = "readOnly", ["networkAccess"] = false },
+                ["sandboxPolicy"] = Sandbox().Policy,
             };
             string model = ChosenModel();
             if (model.Length > 0) parameters["model"] = model;
@@ -275,15 +298,24 @@ namespace RhinoSketchingTool
         public void Answer(string requestId, string decision)
         {
             Approval approval = Transcript.Approval(requestId);
-            if (approval == null || approval.Status != "pending" || !approvals.TryGetValue(requestId, out object id)) return;
+            if (approval == null || approval.Status != "pending" || !approvals.TryGetValue(requestId, out var request)) return;
+            if (decision != "allow" && decision != "always" && decision != "deny") return;
             JsonMap result;
-            if (mcpApprovals.Remove(requestId))
+            if (request.Method == "item/permissions/requestApproval")
+            {
+                result = new JsonMap
+                {
+                    ["permissions"] = decision == "deny" ? new JsonMap() : approval.Input,
+                    ["scope"] = decision == "always" ? "session" : "turn",
+                };
+            }
+            else if (request.Method == "mcpServer/elicitation/request")
             {
                 result = new JsonMap { ["action"] = decision == "deny" ? "decline" : "accept", ["content"] = null };
                 if (decision == "always") result["_meta"] = new JsonMap { ["persist"] = "session" };
             }
             else result = new JsonMap { ["decision"] = decision == "deny" ? "decline" : decision == "always" ? "acceptForSession" : "accept" };
-            Write(new JsonMap { ["id"] = id, ["result"] = result });
+            Write(new JsonMap { ["id"] = request.Id, ["result"] = result });
             approval.Status = decision == "deny" ? "denied" : "allowed";
             approvals.Remove(requestId);
         }
@@ -311,7 +343,7 @@ namespace RhinoSketchingTool
             process = null;
             initialized = threadReady = threadStarting = stopping = loginPending = SigningIn = false;
             pendingInput = null; turn = ""; stopTime = null;
-            requests.Clear(); approvals.Clear(); mcpApprovals.Clear();
+            requests.Clear(); approvals.Clear();
             ClearDiscovery();
             Model = Version = "";
             waitForModelsUntil = null;
@@ -485,31 +517,31 @@ namespace RhinoSketchingTool
 
         void ServerRequest(object id, string method, JsonMap data)
         {
+            string key = Json.Write(id);
             JsonMap meta = Json.Map(data.At("_meta"));
             if (method == "mcpServer/elicitation/request" && Json.Text(meta.At("codex_approval_kind")) == "mcp_tool_call")
             {
                 string tool = Json.Text(meta.At("tool_name"));
                 if (tool.Length == 0) tool = Json.Text(meta.At("tool_title"));
                 JsonMap input = Json.Map(meta.At("tool_params"));
-                if (Json.Text(data.At("serverName")) == McpConfiguration.ServerName && ModelProtection.Blocks(tool, input))
-                {
-                    Write(new JsonMap { ["id"] = id, ["result"] = new JsonMap { ["action"] = "decline", ["content"] = null } });
-                    Transcript.AddNotice(ModelProtection.BlockedMessage, true);
-                    return;
-                }
-                string key = Json.Write(id);
-                approvals[key] = id;
-                mcpApprovals[key] = data;
+                approvals[key] = (id, method);
                 Transcript.AddApproval(key, tool.Length > 0 ? tool : "Rhino tool",
                     input, Json.Text(data.At("message")) + "\n" + Transcript.ToolSummary(input, 4000));
                 return;
             }
+            if (method == "item/permissions/requestApproval")
+            {
+                var permissions = Json.Map(data.At("permissions")).Where(p => p.Value != null).ToDictionary(p => p.Key, p => p.Value);
+                approvals[key] = (id, method);
+                Transcript.AddApproval(key, "additional access", permissions, PermissionSummary(data, permissions), forTurn: true);
+                return;
+            }
             if (method == "item/commandExecution/requestApproval" || method == "item/fileChange/requestApproval")
             {
-                string key = Json.Write(id);
-                approvals[key] = id;
-                Transcript.AddApproval(key, method.Contains("commandExecution") ? "Run command" : "Edit files", data,
-                    Json.Text(data.At("reason")) + "\n" + Json.Text(data.At("command")));
+                approvals[key] = (id, method);
+                bool command = method == "item/commandExecution/requestApproval";
+                Transcript.AddApproval(key, command ? "Run command" : "Edit files", data,
+                    (Json.Text(data.At("reason")) + "\n" + Json.Text(data.At(command ? "command" : "grantRoot"))).Trim());
                 return;
             }
             // Requests that need a different form are explicitly declined, never silently approved.
@@ -517,11 +549,34 @@ namespace RhinoSketchingTool
                 Write(new JsonMap { ["id"] = id, ["result"] = new JsonMap { ["answers"] = new JsonMap() } });
             else if (method == "mcpServer/elicitation/request")
                 Write(new JsonMap { ["id"] = id, ["result"] = new JsonMap { ["action"] = "decline", ["content"] = null } });
-            else if (method == "item/permissions/requestApproval")
-                Write(new JsonMap { ["id"] = id, ["result"] = new JsonMap { ["permissions"] = new JsonMap(), ["scope"] = "turn" } });
             else
                 Write(new JsonMap { ["id"] = id, ["error"] = new JsonMap { ["code"] = -32601, ["message"] = "This request is not supported by Crayon. Ask the user in chat instead." } });
             Transcript.AddNotice("Codex requested an interaction that is not available in this panel. Ask it to continue in chat.");
+        }
+
+        // Show the actual grant alongside the model's reason. Codex versions can
+        // send either read/write arrays or individual file system entries.
+        static string PermissionSummary(JsonMap data, JsonMap permissions)
+        {
+            var lines = new List<string>();
+            JsonMap files = Json.Map(permissions.At("fileSystem"));
+            foreach (string access in new[] { "read", "write" })
+                foreach (string path in Json.List(files.At(access)).OfType<string>())
+                    lines.Add(access + " " + path);
+            foreach (var entry in Json.List(files.At("entries")).Select(Json.Map))
+            {
+                JsonMap path = Json.Map(entry.At("path"));
+                string target = Json.Text(path.At("path") ?? path.At("pattern"));
+                lines.Add(Json.Text(entry.At("access")) + " " + (target.Length > 0 ? target : Json.Write(path)));
+            }
+            JsonMap network = Json.Map(permissions.At("network"));
+            if (network.At("enabled") is bool enabled && enabled)
+                lines.Add("Network access");
+            // Do not hide unfamiliar permissions behind a partial summary.
+            if (lines.Count == 0 || permissions.Keys.Any(k => k != "fileSystem" && k != "network")
+                || files.Keys.Any(k => k != "read" && k != "write" && k != "entries") || network.Keys.Any(k => k != "enabled"))
+                lines.Add(Json.Write(permissions));
+            return (Json.Text(data.At("reason")) + "\n" + string.Join("\n", lines.Distinct())).Trim();
         }
 
         void Notification(string method, JsonMap data)
@@ -543,7 +598,7 @@ namespace RhinoSketchingTool
                     if (status == "failed") Transcript.AddNotice("Codex: " + Json.Text(Json.Map(finished.At("error")).At("message")), true);
                     else if (status == "interrupted") Transcript.AddNotice("Stopped.");
                     pendingInput = null; turn = ""; stopping = false; stopTime = null;
-                    Transcript.FinishTurn(); approvals.Clear(); mcpApprovals.Clear();
+                    Transcript.FinishTurn(); approvals.Clear();
                     TurnCompleted?.Invoke(status == "completed");
                     break;
                 case "item/agentMessage/delta":

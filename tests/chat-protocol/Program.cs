@@ -21,6 +21,41 @@ internal static class Program
         throw new Exception("Timed out: " + session.Status + " / " + string.Join("; ", session.Transcript.Entries.OfType<Notice>().Select(n => n.Text)));
     }
 
+    static void CheckInstructions(string instructions, string provider)
+    {
+        Check(instructions.Contains("outside your working folder") && instructions.Contains("Keep the active Rhino model writable.")
+            && !instructions.Contains("Edit only the live Rhino document"), provider + " can work outside the project while protecting the active model");
+    }
+
+    static void CheckFullAccess(string folder, string method)
+    {
+        var thread = Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "thread-request.json"))));
+        var turn = Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "codex-request.json"))));
+        var policy = Json.Map(Json.Map(turn.At("params")).At("sandboxPolicy"));
+        Check(Json.Text(thread.At("method")) == method && Json.Text(Json.Map(thread.At("params")).At("sandbox")) == "danger-full-access"
+            && policy.Count == 1 && Json.Text(policy.At("type")) == "dangerFullAccess", "Codex full access applies to " + method + " and the turn");
+    }
+
+    static void CheckFolderAccess(CodexSession codex, string folder)
+    {
+        string target = Path.Combine(Path.GetDirectoryName(folder), "Game project", "gltf");
+        foreach (string decision in new[] { "deny", "allow", "always" })
+        {
+            codex.Send("Folder access fixture" + (decision == "always" ? " legacy" : ""));
+            Until(codex, () => codex.Transcript.Pending);
+            var ask = codex.Transcript.Entries.OfType<Approval>().Single(a => a.Status == "pending");
+            Check(ask.ForTurn && ask.Description.Contains(target), "Codex shows the requested folder and offers turn access before " + decision);
+            codex.Answer(ask.RequestId, decision);
+            Until(codex, () => codex.Status == "idle");
+            var record = Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "permissions-response.json"))));
+            var result = Json.Map(record.At("result"));
+            Check(Json.Text(result.At("scope")) == (decision == "always" ? "session" : "turn")
+                && result.At("permissions") is Dictionary<string, object> granted && (decision == "deny" ? granted.Count == 0
+                    : granted.Count == 1 && Json.Write(granted.At("fileSystem")) == Json.Write(record.At("requested"))),
+                "Codex returns the chosen folder permission and scope for " + decision);
+        }
+    }
+
     static int Main(string[] args)
     {
         if (args.Length == 2 && args[0] == "--live-mcp") return LiveMcp.Run(args[1]);
@@ -32,11 +67,11 @@ internal static class Program
         File.WriteAllText(document, "Reference notes");
         var files = new List<ChatAttachment> { new ChatAttachment(picture), new ChatAttachment(document) };
         const string endpoint = "http://localhost:10542/agent";
-        string chosenEffort = "high";
+        string chosenEffort = "high", codexMode = "default";
         Func<string, Launch> launch = provider => new Launch { Command = new[] { args[0], Path.GetFullPath(args[1]), provider }, Folder = folder, McpUrl = endpoint, Effort = chosenEffort };
         var codex = new CodexSession(() => new Launch
         {
-            DiscoverCommand = () => launch("codex").Command, Folder = folder, McpUrl = endpoint, Effort = chosenEffort
+            DiscoverCommand = () => launch("codex").Command, Folder = folder, McpUrl = endpoint, Effort = chosenEffort, Mode = codexMode
         });
         var claude = new ChatSession(() => launch("claude"));
         int codexCompleted = 0, claudeCompleted = 0;
@@ -56,13 +91,16 @@ internal static class Program
             Check(EffortLevels.Model(codex.Models, "", "").Efforts.Contains("ultra"), "Codex effort choices follow discovered model capabilities");
             var codexArgs = Json.List(Json.Parse(File.ReadAllText(Path.Combine(folder, "codex-arguments.json")))).Select(Json.Text).ToList();
             Check(codexArgs.Contains("-c") && codexArgs.Any(a => a.StartsWith("mcp_servers.crayon_rhino=") && a.Contains(endpoint)), "Codex receives document-specific MCP config as a single argument");
-            Check(codexArgs.Any(a => a.Contains("disabled_tools=") && a.Contains("\"save_doc\"") && a.Contains("\"close_doc\"") && a.Contains("\"open_doc\"")),
-                "Codex disables Rhino document file tools");
+            Check(!codexArgs.Any(a => a.Contains("disabled_tools=")), "Codex keeps Rhino document tools available");
             Check(codex.Send("Review this", files, "\nACTIVE_GROUP_CONTEXT"), "Codex accepts message and attachments");
             Check(!codex.Send("Duplicate"), "Codex blocks overlapping sends");
             Until(codex, () => codex.Transcript.Pending);
             Check(codex.Transcript.Entries.OfType<AssistantText>().Single().Text == "Codex fixture reply", "Codex streaming text");
             var wire = Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "codex-request.json"))));
+            var started = Json.Map(Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "thread-request.json")))).At("params"));
+            CheckInstructions(Json.Text(started.At("developerInstructions")), "Codex");
+            Check(Json.Text(started.At("sandbox")) == "read-only" && Json.Text(started.At("approvalPolicy")) == "on-request"
+                && Json.Text(Json.Map(Json.Map(wire.At("params")).At("sandboxPolicy")).At("type")) == "readOnly", "Codex asks before edits by default");
             var input = Json.List(Json.Map(wire.At("params")).At("input"));
             Check(Json.Text(Json.Map(wire.At("params")).At("effort")) == "high", "Codex sends chosen effort on the turn");
             Check(input.Select(Json.Map).Any(item => Json.Text(item.At("type")) == "localImage" && Json.Text(item.At("path")) == picture), "Codex image attachment payload");
@@ -82,11 +120,14 @@ internal static class Program
             codex.Close();
             Check(codex.Models.Count == 0 && codex.Account.SignedIn == null && codex.Model.Length == 0, "Closing Codex clears the previous CLI's model and account data");
             Check(codexWorker.WaitForExit(2000), "Codex closes its wrapper child process");
+            codexMode = "acceptEdits";
             Check(codex.Send("Continue"), "Codex accepts a resumed turn");
             Until(codex, () => codex.Transcript.Pending);
             var resumed = Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "thread-request.json"))));
             Check(Json.Text(resumed.At("method")) == "thread/resume", "Codex resumes its own conversation after closing");
             var defaultWire = Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "codex-request.json"))));
+            Check(Json.Text(Json.Map(resumed.At("params")).At("sandbox")) == "workspace-write"
+                && Json.Text(Json.Map(resumed.At("params")).At("cwd")) == folder, "Codex resumes in the project folder with project edits enabled");
             Check(!Json.Map(defaultWire.At("params")).ContainsKey("model") && codex.Model == "fixture-model", "A configured model on a later page avoids fallback when resuming");
             Check(Json.Text(Json.Map(defaultWire.At("params")).At("effort")) == "medium", "Codex Default explicitly resets prior effort to model default");
             codex.Interrupt(); Until(codex, () => codex.Status == "idle");
@@ -97,10 +138,8 @@ internal static class Program
             claude.Warm(); Until(claude, () => claude.Account.SignedIn == true);
             var claudeArgs = Json.List(Json.Parse(File.ReadAllText(Path.Combine(folder, "claude-arguments.json")))).Select(Json.Text).ToList();
             int configAt = claudeArgs.IndexOf("--mcp-config");
-            Check(claudeArgs[claudeArgs.IndexOf("--disallowedTools") + 1].Split(',').Contains("mcp__crayon_rhino__save_doc"),
-                "Claude disables Rhino document saving");
-            Check(claudeArgs[claudeArgs.IndexOf("--append-system-prompt") + 1].Contains(ModelProtection.Guide),
-                "Claude receives the shared document guide");
+            Check(!claudeArgs.Any(a => a.Contains("mcp__crayon_rhino__")), "Claude keeps Rhino document tools available");
+            CheckInstructions(claudeArgs[claudeArgs.IndexOf("--append-system-prompt") + 1], "Claude");
             Check(claudeArgs.IndexOf("--effort") >= 0 && claudeArgs[claudeArgs.IndexOf("--effort") + 1] == "high", "Claude launches with chosen effort");
             Check(EffortLevels.Model(claude.Models, "", "").Efforts.SequenceEqual(new[] { "low", "medium", "high", "max" }) && EffortLevels.Model(claude.Models, "legacy", "").Efforts.Count == 0, "Claude effort choices respect model support");
             var mcpServers = Json.Map(Json.Map(Json.Parse(claudeArgs[configAt + 1])).At("mcpServers"));
@@ -150,18 +189,24 @@ internal static class Program
             Until(claude, () => claude.Status == "idle" && claude.Transcript.Entries.OfType<AssistantText>().Any());
             var historyArgs = Json.List(Json.Parse(File.ReadAllText(Path.Combine(folder, "claude-arguments.json")))).Select(Json.Text).ToList();
             Check(historyArgs.IndexOf("--resume") >= 0 && historyArgs[historyArgs.IndexOf("--resume") + 1] == "claude-from-history", "Claude continues a History conversation with --resume and its session id");
-            Check(claude.Send("Unsafe save fixture"), "Claude document safeguard runs on resumed chats");
+            Check(claude.Send("Save approval fixture"), "Claude receives a save request in a resumed chat");
+            Until(claude, () => claude.Transcript.Pending);
+            var python = claude.Transcript.Entries.OfType<Approval>().Single();
+            Check(Json.Text(python.Input.At("script")) == "sc.doc.Save()", "Claude presents the requested Python save for approval");
+            claude.Answer(python.RequestId, "allow");
             Until(claude, () => claude.Status == "idle");
             var claudeSave = Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "claude-save.json"))));
-            Check(Json.Text(claudeSave.At("behavior")) == "deny" && !claude.Transcript.Pending, "Claude automatically denies Python document saves");
+            Check(Json.Text(claudeSave.At("behavior")) == "allow" && !claude.Transcript.Pending, "Claude honors the user's save approval");
             claude.Close();
             File.Delete(picture);
             Check(!codex.Send("Missing image", files), "Deleted attachment is rejected before send");
             Check(codex.Transcript.Entries.OfType<UserMessage>().Count() == 2, "Rejected attachments do not create phantom user messages");
             codex.Reset();
             Check(codex.Transcript.Entries.Count == 0 && claude.Transcript.Entries.Count > 0, "Provider transcripts remain isolated");
+            codexMode = "fullAccess";
             Check(codex.Send("MCP approval fixture"), "MCP fixture starts");
             Until(codex, () => codex.Transcript.Pending);
+            CheckFullAccess(folder, "thread/start");
             var mcpApproval = codex.Transcript.Entries.OfType<Approval>().Single();
             Check(mcpApproval.ToolName == "Run Rhino Command" && mcpApproval.Description.Contains("_Box") && Json.Text(mcpApproval.Input.At("command")).StartsWith("_Box"), "MCP approval shows requested Rhino command using actual installed CLI metadata");
             codex.Answer(mcpApproval.RequestId, "deny");
@@ -175,10 +220,22 @@ internal static class Program
             var accepted = Json.Map(Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder,"mcp-approval-response.json")))).At("result"));
             Check(Json.Text(accepted.At("action")) == "accept" && Json.Text(Json.Map(accepted.At("_meta")).At("persist")) == "session", "MCP allow-for-chat uses elicitation response and session-only persistence");
             Check(codex.Transcript.Entries.OfType<ToolCall>().Last().Result == "Box created", "Successful MCP results remain visible");
-            codex.Send("Unsafe save fixture");
+            codex.SetMode("acceptEdits");
+            CheckFolderAccess(codex, folder);
+            var project = Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "codex-request.json"))));
+            var policy = Json.Map(Json.Map(project.At("params")).At("sandboxPolicy"));
+            Check(Json.Text(policy.At("type")) == "workspaceWrite" && Json.List(policy.At("writableRoots")).Select(Json.Text).SequenceEqual(new[] { folder }),
+                "Switching back to project edits restores the project folder in the same conversation");
+            codex.SetMode("fullAccess");
+            codex.Send("Save approval fixture");
+            Until(codex, () => codex.Transcript.Pending);
+            var saveAsk = codex.Transcript.Entries.OfType<Approval>().Last();
+            Check(saveAsk.Description.Contains("_-SaveAs"), "Codex presents SaveAs for normal approval");
+            codex.Answer(saveAsk.RequestId, "allow");
             Until(codex, () => codex.Status == "idle");
+            CheckFullAccess(folder, "thread/start");
             var save = Json.Map(Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "mcp-approval-response.json")))).At("result"));
-            Check(Json.Text(save.At("action")) == "decline" && !codex.Transcript.Pending, "Codex declines a SaveAs command without asking the user");
+            Check(Json.Text(save.At("action")) == "accept" && !codex.Transcript.Pending, "Codex honors the user's SaveAs approval");
             codex.Send("MCP transport failure"); Until(codex, () => codex.Status == "idle");
             Check(codex.Transcript.McpConnectionFailed, "MCP transport failure triggers reconnect on next send");
             codex.Resume("codex-from-history");
@@ -188,14 +245,8 @@ internal static class Program
             foreach (Approval asked in codex.Transcript.Entries.OfType<Approval>().Where(a => a.Status == "pending").ToList()) codex.Answer(asked.RequestId, "deny");
             Until(codex, () => codex.Status == "idle");
             var historyThread = Json.Map(Json.Parse(File.ReadAllText(Path.Combine(folder, "thread-request.json"))));
-            Check(Json.Text(Json.Map(historyThread.At("params")).At("developerInstructions")).Contains(ModelProtection.Guide),
-                "Codex receives the shared document guide when resuming");
-            Check(ModelProtection.Blocks("save_doc", null) && ModelProtection.Blocks("run_csharp", new Dictionary<string, object> { ["script"] = "__rhino_doc__.Write3dmFile(path, opts);" })
-                && ModelProtection.Blocks("run_python", new Dictionary<string, object> { ["script"] = "rs.Command('! _-Open')" }),
-                "File operations are recognized in document tools, C# and scripted commands");
-            Check(!ModelProtection.Blocks("run_command", new Dictionary<string, object> { ["command"] = "_-Layer _New Walls _Enter" })
-                && !ModelProtection.Blocks("run_python", new Dictionary<string, object> { ["script"] = "if not sc.doc.IsReadOnly: sc.doc.Objects.AddPoint(0, 1, 2)" }),
-                "Normal geometry and layer edits remain available");
+            CheckInstructions(Json.Text(Json.Map(historyThread.At("params")).At("developerInstructions")), "Resumed Codex");
+            CheckFullAccess(folder, "thread/resume");
             Check(Json.Text(historyThread.At("method")) == "thread/resume" && Json.Text(Json.Map(historyThread.At("params")).At("threadId")) == "codex-from-history", "Codex continues a History conversation with thread/resume and its thread id");
             return 0;
         }

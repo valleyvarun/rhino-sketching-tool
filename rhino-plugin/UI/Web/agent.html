@@ -146,7 +146,7 @@ svg{ display:block; }
 .ag-ib:disabled{ opacity:.45; cursor:default; background:transparent; }
 .ag-ib svg{ width:17px; height:17px; }
 .ag-tools{ position:relative; min-width:0; }
-/* a narrow panel: the model keeps its name; the permission mode steps aside (it stays as it was set) */
+/* In a narrow panel the permission choices move into the model menu. */
 @media (max-width:240px){ .ag-modes{ display:none; } .ag-models{ flex:1; } .ag-models .ag-tool{ max-width:100%; } }
 @media (max-width:180px){ .ag-composer{ margin:0 8px 8px; padding:10px 10px 8px; } .ag-tool .chev{ display:none; } .ag-scroll{ padding:4px 10px 12px; } }
 .ag-tool{ height:30px; max-width:100%; display:inline-flex; align-items:center; gap:6px; padding:0 8px; border:0; border-radius:9px; background:transparent; color:var(--ink-2); font:500 12.5px var(--f-ui); white-space:nowrap; cursor:pointer; }
@@ -158,6 +158,7 @@ svg{ display:block; }
 .ag-tool[aria-expanded="true"] .chev svg{ transform:rotate(180deg); }
 .ag-menu{ position:absolute; left:-4px; bottom:calc(100% + 10px); z-index:5; width:250px; max-height:calc(100vh - 120px); overflow-y:auto; padding:5px; border-radius:12px; background:var(--surface); box-shadow:var(--shadow-3); transform-origin:20px 100%; animation:agMenu .16s var(--spring); scrollbar-width:thin; }
 .ag-menu.right{ left:auto; right:-4px; transform-origin:calc(100% - 20px) 100%; }
+@media (max-width:310px){ .ag-menu{ width:calc(100vw - 64px); } }
 @keyframes agMenu{ from{ opacity:0; transform:translateY(4px) scale(.98); } }
 /* section names in sentence case: Crayon has no all-caps labels */
 .ag-menu .mh{ padding:6px 9px 4px; font:600 11px var(--f-ui); color:var(--muted); }
@@ -170,6 +171,13 @@ svg{ display:block; }
 .ag-menu .tick{ display:grid; place-items:center; color:var(--accent); opacity:0; }
 .ag-menu .tick svg{ width:14px; height:14px; }
 .ag-menu [aria-checked="true"] .tick{ opacity:1; }
+@media (max-width:240px){
+  .ag-menu.right{ right:-34px; width:calc(100vw - 22px); }
+  .ag-menu button{ grid-template-columns:minmax(0,1fr) 14px; gap:2px 4px; padding:7px 5px; }
+  .ag-menu button > :first-child{ display:none; }
+  .ag-menu b{ white-space:normal; overflow-wrap:anywhere; }
+  .ag-menu small{ grid-column:1 / -1; overflow-wrap:anywhere; }
+}
 .ag-sep{ height:1px; margin:4px 8px; background:var(--line); }
 /* send: quiet grey when empty; fills violet from the centre as soon as you type; the arrow flies up on send */
 .ag-send{ flex:none; margin-left:auto; width:30px; height:30px; padding:0; border:0; border-radius:9px; display:grid; place-items:center; overflow:hidden; color:var(--muted); cursor:pointer;
@@ -467,7 +475,7 @@ function partsOf(b, working){
         var said = { allowed:'Allowed', always:'Allowed for this chat', denied:'Denied', cancelled:'No longer needed' }[e.status] || 'Answered';
         el.innerHTML = '<div class="q">Allow ' + esc(e.name) + '?</div>' + (e.text ? '<div class="d">' + esc(e.text) + '</div>' : '')
           + (pending
-            ? '<div class="acts"><button type="button" class="ag-btn pri" data-answer="allow">Allow once</button><button type="button" class="ag-btn" data-answer="always">Allow for chat</button><button type="button" class="ag-btn ghost" data-answer="deny">Deny</button></div>'
+            ? '<div class="acts"><button type="button" class="ag-btn pri" data-answer="allow">' + (e.forTurn ? 'Allow for turn' : 'Allow once') + '</button><button type="button" class="ag-btn" data-answer="always">Allow for chat</button><button type="button" class="ag-btn ghost" data-answer="deny">Deny</button></div>'
             : '<div class="ans">' + (e.status === 'denied' || e.status === 'cancelled' ? '<span class="no"></span>' : '<span class="ag-ck">' + UI.check + '</span>') + said + '</div>');
         return;
       }
@@ -697,9 +705,10 @@ input.addEventListener('paste', function(e){
 function item(attrs, label, sub, checked, icon){
   return '<button type="button" role="menuitemradio" aria-checked="' + !!checked + '" ' + attrs + '>' + (icon || '<span></span>') + '<b>' + esc(label) + '</b><span class="tick">' + UI.check + '</span>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</button>';
 }
-function fillModeMenu(){
-  $('modeMenu').innerHTML = (S.modes || []).map(function(m){ return item('data-mode="' + esc(m[0]) + '"', m[1], '', m[0] === S.mode); }).join('');
+function modeItems(){
+  return (S.modes || []).map(function(m){ return item('data-mode="' + esc(m[0]) + '"', m[1], m[2], m[0] === S.mode); }).join('');
 }
+function fillModeMenu(){ $('modeMenu').innerHTML = modeItems(); }
 function fillModelMenu(){
   var idle = S.status === 'idle', h = '';
   h += '<div class="mh">Model</div>' + (S.models || []).map(function(m){
@@ -709,6 +718,8 @@ function fillModelMenu(){
   if ((S.efforts || []).length > 1){
     h += '<div class="ag-sep" role="separator"></div><div class="mh">Effort</div>' + S.efforts.map(function(e){ return item('data-effort="' + esc(e[0]) + '"' + (idle ? '' : ' disabled'), e[1], '', e[0] === S.effort); }).join('');
   }
+  if ($('modeBtn').offsetWidth === 0 && (S.modes || []).length)
+    h += '<div class="ag-sep" role="separator"></div><div class="mh">Permissions</div>' + modeItems();
   // The CLI's version number only (Codex reports a whole user agent: 'crayon_rhino/0.169.0 (Windows …)').
   var ver = (String(S.version || '').match(/\d+\.\d+(?:\.\d+)?/) || [''])[0];
   h += '<div class="ag-sep" role="separator"></div><div class="mh">Assistant</div>'

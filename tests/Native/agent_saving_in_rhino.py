@@ -17,7 +17,9 @@ if not os.path.isdir(output):
     os.makedirs(output)
 log = open(os.path.join(output, "agent-saving.log"), "w")
 scratch = os.path.join(output, "saving-" + System.Guid.NewGuid().ToString("N"))
-path = os.path.join(scratch, "Validation model.3dm")
+model_folder = os.path.join(scratch, "model")
+path = os.path.join(model_folder, "Validation model.3dm")
+asset = os.path.join(scratch, "game", "gltf", "scene.gltf")
 flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance
 doc = session = None
 
@@ -90,6 +92,10 @@ def warm(client, launch):
     node = os.path.join(System.Environment.GetEnvironmentVariable("ProgramFiles"), "nodejs", "node.exe")
     require(os.path.isfile(node), "Node.js required")
     js = ("setTimeout(()=>process.exit(1),90000).unref();"
+          "const fs=require('fs'),file=process.argv[1];"
+          "const scene=JSON.parse(fs.readFileSync(file,'utf8'));"
+          "scene.asset.generator=process.argv[2];"
+          "fs.writeFileSync(file,JSON.stringify(scene));"
           "require('readline').createInterface({input:process.stdin}).on('line',line=>{"
           "const r=JSON.parse(line);"
           "if(r.type==='control_request')return console.log(JSON.stringify({type:'control_response',"
@@ -101,7 +107,8 @@ def warm(client, launch):
     kind("Launch").GetField("DiscoverCommand", flags).SetValue(launch, None)
     if not get(launch, "Folder"):
         kind("Launch").GetField("Folder", flags).SetValue(launch, invoke("Agent", "Folder"))
-    kind("Launch").GetField("Command", flags).SetValue(launch, System.Array[System.String]([node, "-e", js, "--"]))
+    require(os.path.normcase(get(launch, "Folder")) == os.path.normcase(model_folder), "Wrong launch folder")
+    kind("Launch").GetField("Command", flags).SetValue(launch, System.Array[System.String]([node, "-e", js, "--", asset, client]))
     ctor = kind(client).GetConstructors(flags)[0]
     factory = clr.GetPythonType(ctor.GetParameters()[0].ParameterType)(lambda: launch)
     global session
@@ -116,6 +123,9 @@ def warm(client, launch):
         time.sleep(.01)
     alive()
     write("PASS %s.Warm received fixture models through real stdio (PID %d)" % (client, get(get(session, "process"), "Id")))
+    with open(asset) as scene:
+        require(json.load(scene)["asset"]["generator"] == client, client + " did not update the game asset")
+    write("PASS %s updated the sibling game/gltf file" % client)
 
 
 def rpc(method, params):
@@ -178,18 +188,12 @@ try:
     doc = candidate
     serial = doc.RuntimeSerialNumber
     os.mkdir(scratch)
+    os.mkdir(model_folder)
+    os.makedirs(os.path.dirname(asset))
+    with open(asset, "w") as scene:
+        json.dump({"asset": {"version": "2.0", "generator": "fixture"}}, scene)
     write("Disposable file " + path)
     writable("New document", True)
-    # SaveAs alone may only write a copy. Use Rhino's explicit Save As options
-    # here so the active document owns the new path before testing normal Save.
-    options = Rhino.FileIO.FileWriteOptions()
-    options.UpdateDocumentPath = True
-    options.SuppressAllInput = True
-    options.SuppressDialogBoxes = True
-    require(doc.WriteFile(path, options), "Initial Save As failed")
-    initial_lock = doc.IsLocked
-    write("Initial Save As assigned a path: " + str(bool(doc.Path)))
-    save("Before agent")
 
     plugin_id = System.Guid("299a696b-aeb1-4c25-bd67-f6c04f5bed05")
     if not Rhino.PlugIns.PlugIn.Find(plugin_id):
@@ -203,13 +207,26 @@ try:
                 plugin = None
     assembly = plugin.GetType().Assembly if plugin else Assembly.LoadFile(staged)
     write("Assembly " + assembly.Location + " " + str(assembly.ManifestModule.ModuleVersionId))
+    fallback = os.path.join(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData), "Crayon", "agent")
+    require(os.path.normcase(invoke("Agent", "Folder")) == os.path.normcase(fallback), "Wrong unsaved model folder")
+    write("PASS Agent.Folder uses Crayon's scratch folder for an unsaved document")
+
+    # SaveAs alone may only write a copy. Use Rhino's explicit Save As options
+    # here so the active document owns the new path before testing normal Save.
+    writable("Before Save As", True)
+    options = Rhino.FileIO.FileWriteOptions()
+    options.UpdateDocumentPath = True
+    options.SuppressAllInput = True
+    options.SuppressDialogBoxes = True
+    require(doc.WriteFile(path, options), "Initial Save As failed")
+    initial_lock = doc.IsLocked
+    write("Initial Save As assigned a path: " + str(bool(doc.Path)))
+    save("Before agent")
+
     writable("Before agent setup")
+    require(os.path.normcase(invoke("Agent", "Folder")) == os.path.normcase(model_folder), "Wrong saved model folder")
+    write("PASS Agent.Folder uses the saved model's directory")
     updated = assembly.GetType("RhinoSketchingTool.AgentProcess") is not None
-    if updated:
-        folder = invoke("Agent", "Folder")
-        require(folder and os.path.normcase(os.path.abspath(folder)) != os.path.normcase(scratch),
-                "Agent still uses the model directory")
-        write("PASS Agent.Folder is separate from the model directory")
     if plugin:
         launch = invoke("Agent", "Prepare", "codex")
         write("PASS Agent.Prepare")

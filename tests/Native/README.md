@@ -37,6 +37,11 @@ Use the same dedicated Windows validation launch as above with
 `agent_saving_in_rhino.py`. It requires Rhino 8, McNeel's Rhino MCP Platform
 and Node.js. It creates one disposable model under `tests/Native/bin` and
 uses local stand-ins for the two CLI services. No account or AI request is needed.
+The test checks that an unsaved document uses Crayon's scratch folder and a
+saved document uses its model folder. Both Node.js stand-ins update the same
+`game/gltf/scene.gltf` file alongside the model folder in the disposable test
+directory. This exercises child process file access. The separate
+[`chat-protocol` tests](../chat-protocol/README.md) check provider permissions.
 The test runs a real RhinoMCP Python edit after two saves, then saves again
 with the process still running. It checks the path, read-only state and Rhino
 lock through additional edits, agent switches and shutdown.

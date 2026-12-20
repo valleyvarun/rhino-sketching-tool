@@ -2,6 +2,8 @@
 
 These tests run both provider adapters against a deterministic local fixture. They do not sign in, access an account, or call a model. They cover discovery, image and file attachment payloads, streaming, approvals, interruption, resumed conversations, rejected files, transcript isolation, and termination of wrapper child processes.
 
+The fixture checks that both providers pass Rhino save requests through for approval. It verifies Codex permission modes on new and resumed threads, switches modes within a chat, and checks allow, allow for chat and deny responses for a folder outside the project. These checks inspect protocol messages without granting the fixture any extra system permissions.
+
 With the .NET Framework 4.8 developer pack, a .NET SDK, and Node.js installed:
 
 ```powershell

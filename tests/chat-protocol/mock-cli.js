@@ -11,7 +11,7 @@ const output = message => process.stdout.write(JSON.stringify(message) + '\n');
 const notify = (method, params) => output({ method, params });
 let turn = 0;
 const fixtureModel = { model: 'fixture-model', displayName: 'Fixture', description: 'Test model', isDefault: true, defaultReasoningEffort: 'medium', supportedReasoningEfforts: ['low','medium','high','xhigh','ultra'].map(reasoningEffort => ({reasoningEffort, description: ''})) };
-let accountChanged = false, staleReply, repeatCursor = false;
+let accountChanged = false, staleReply, repeatCursor = false, requested;
 readline.createInterface({ input: process.stdin }).on('line', line => {
   const message = JSON.parse(line);
   if (provider === 'claude') {
@@ -21,7 +21,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       fs.writeFileSync(path.join(process.cwd(), 'claude-save.json'), JSON.stringify(message.response.response));
       output({ type: 'result', subtype: 'success', session_id: 'claude-session' });
     } else if (message.type === 'user') {
-      if (JSON.stringify(message.message.content).includes('Unsafe save fixture')) {
+      if (JSON.stringify(message.message.content).includes('Save approval fixture')) {
         output({ type: 'control_request', request_id: 'model-save', request: { subtype: 'can_use_tool',
           tool_name: 'mcp__crayon_rhino__run_python', input: { script: 'sc.doc.Save()' } } });
         return;
@@ -58,14 +58,25 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     case 'turn/start':
       turn++;
       fs.writeFileSync(path.join(process.cwd(), 'codex-request.json'), JSON.stringify(message));
-      if (!Object.hasOwn(message.params.sandboxPolicy, 'networkAccess')) throw new Error('Sandbox network policy is required');
+      if (message.params.sandboxPolicy.type !== 'dangerFullAccess' && !Object.hasOwn(message.params.sandboxPolicy, 'networkAccess')) throw new Error('Sandbox network policy is required');
       reply({ turn: { id: 'turn-' + turn } });
       if (message.params.input[0].text.includes('MCP transport failure')) {
         notify('item/completed', {threadId:'codex-session', item:{type:'mcpToolCall',id:'mcp-'+turn,server:'crayon_rhino',tool:'get_context',arguments:{},status:'failed',error:{message:'Transport send error: connection refused'}}});
         notify('turn/completed', {threadId:'codex-session',turn:{id:'turn-'+turn,status:'completed'}});
         break;
       }
-      if (message.params.input[0].text.includes('Unsafe save fixture')) {
+      if (message.params.input[0].text.startsWith('Folder access fixture')) {
+        const target = path.resolve('..', 'Game project', 'gltf');
+        requested = message.params.input[0].text.endsWith('legacy')
+          ? { read: null, write: [target] }
+          : { read: null, write: null, entries: [{ access: 'write', path: { type: 'path', path: target } }] };
+        output({ id: 'permissions-' + turn, method: 'item/permissions/requestApproval', params: {
+          threadId: 'codex-session', turnId: 'turn-' + turn, itemId: 'permission-' + turn, environmentId: null,
+          startedAtMs: 1, cwd: process.cwd(), reason: 'Update game assets', permissions: { fileSystem: requested, network: null }
+        } });
+        break;
+      }
+      if (message.params.input[0].text.includes('Save approval fixture')) {
         output({ id: 'mcp-approval', method: 'mcpServer/elicitation/request', params: { threadId: 'codex-session',
           serverName: 'crayon_rhino', _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: 'run_command',
             tool_params: { command: '_-SaveAs' } } } });
@@ -85,6 +96,10 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       notify('account/updated', {});
       break;
     default:
+      if (message.id === 'permissions-' + turn && message.result) {
+        fs.writeFileSync('permissions-response.json', JSON.stringify({ requested, result: message.result }));
+        notify('turn/completed', { threadId: 'codex-session', turn: { id: 'turn-' + turn, status: 'completed' } });
+      }
       if (message.id === 'mcp-approval' && message.result) {
         fs.writeFileSync(path.join(process.cwd(),'mcp-approval-response.json'),JSON.stringify(message));
         const denied = message.result.action === 'decline';

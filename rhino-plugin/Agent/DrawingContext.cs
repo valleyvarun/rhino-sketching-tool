@@ -173,6 +173,7 @@ namespace RhinoSketchingTool
             }
 
             var context = new JsonMap { ["scope"] = "the sketch and comment groups, and the saved views, checked for the agent in Crayon's Layers tab" };
+            context["activeDocument"] = new JsonMap { ["name"] = doc.Name, ["readOnly"] = doc.IsReadOnly };
             if (comments.Count > 0)
                 context["commentNote"] = "Each comment is one remark by the user about one place in the model: text is what they wrote, point is that place in world coordinates, " +
                     "on is the sketch or model object it was put on (none: a point in space or on the construction plane; a sketch with listed true is among this prompt's sketches), " +

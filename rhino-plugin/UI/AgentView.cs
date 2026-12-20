@@ -291,7 +291,7 @@ namespace RhinoSketchingTool
             }
 
             Account account = session.Account;
-            string folder = Agent.Folder();
+            string folder = Agent.WorkingFolder;
             var rest = new JsonMap
             {
                 ["provider"] = Agent.Provider,
@@ -322,7 +322,7 @@ namespace RhinoSketchingTool
                     ["value"] = model.Value, ["label"] = model.Label, ["description"] = model.Description, ["resolved"] = model.Resolved,
                 }).ToList(),
                 ["mode"] = session.Mode.Length > 0 ? session.Mode : (Agent.Mode.Length > 0 ? Agent.Mode : "default"),
-                ["modes"] = Agent.Modes.Select(mode => (object)new List<object> { mode[0], mode[1] }).ToList(),
+                ["modes"] = Agent.Modes,
                 ["folder"] = Path.GetFileName(folder.TrimEnd('\\', '/')),
                 ["folderPath"] = folder,
                 ["ids"] = ids,
@@ -366,6 +366,7 @@ namespace RhinoSketchingTool
                     shown["text"] = approval.Description.Length > 0 ? approval.Description : Transcript.ToolSummary(approval.Input, 1200);
                     shown["status"] = approval.Status;
                     shown["request"] = approval.RequestId;
+                    shown["forTurn"] = approval.ForTurn;
                     break;
                 case Notice notice:
                     shown["kind"] = "notice";
@@ -655,6 +656,7 @@ namespace RhinoSketchingTool
                     Agent.SetEffort(value);
                     break;
                 case "mode":
+                    if (!Agent.Modes.Any(mode => mode[0] == value)) break;
                     Agent.Mode = value;
                     session.SetMode(value);
                     break;

@@ -31,8 +31,7 @@ namespace RhinoSketchingTool
             if (string.IsNullOrEmpty(url)) yield break;
             yield return "-c";
             // JSON strings are also TOML basic strings; the endpoint is a loopback URL.
-            yield return "mcp_servers." + ServerName + "={url=" + Json.Write(url) + ",enabled=true,startup_timeout_sec=30,disabled_tools="
-                + Json.Write(ModelProtection.DocumentTools) + "}";
+            yield return "mcp_servers." + ServerName + "={url=" + Json.Write(url) + ",enabled=true,startup_timeout_sec=30}";
         }
     }
 }

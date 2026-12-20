@@ -37,11 +37,12 @@ namespace RhinoSketchingTool
         public string Result = "";
     }
 
-    /// <summary>Claude Code asking whether it may use a tool. Answered from the chat.</summary>
+    /// <summary>A tool or permission request answered from the chat.</summary>
     internal sealed class Approval : ChatEntry
     {
         public string RequestId, ToolName, Description;
         public JsonMap Input;
+        public bool ForTurn;
         public string Status = "pending"; // pending, allowed, denied, cancelled
     }
 
@@ -83,8 +84,8 @@ namespace RhinoSketchingTool
 
         public void AddNotice(string text, bool error = false) => Add(new Notice { Text = text, Error = error });
 
-        public void AddApproval(string requestId, string toolName, JsonMap input, string description) =>
-            Add(new Approval { RequestId = requestId, ToolName = toolName, Input = input, Description = description });
+        public void AddApproval(string requestId, string toolName, JsonMap input, string description, bool forTurn = false) =>
+            Add(new Approval { RequestId = requestId, ToolName = toolName, Input = input, Description = description, ForTurn = forTurn });
 
         public Approval Approval(string requestId) =>
             Entries.OfType<Approval>().LastOrDefault(entry => entry.RequestId == requestId);
@@ -278,9 +279,13 @@ namespace RhinoSketchingTool
     {
         public string[] Command;
         public Func<string[]> DiscoverCommand; // Optional background search for a compatible CLI.
-        public string Folder;          // Claude Code's working folder
+        public string Folder;
         public string SystemPrompt = "";
-        public string Instructions => ModelProtection.Guide + SystemPrompt;
+        public string Instructions =>
+            "Work directly in the files and folders the user requests, including outside your working folder. " +
+            "Request any needed access through your tools. Keep the active Rhino model writable. " +
+            "Use Rhino for edits and saves to that model. Do not lock or replace its open file externally, " +
+            "make it read-only or disturb its .rhl lock. " + SystemPrompt;
         public string Model = "";      // empty leaves Claude Code's own settings in charge
         public string Mode = "";
         public string McpUrl = "";
@@ -726,8 +731,7 @@ namespace RhinoSketchingTool
                 "--include-partial-messages",
                 "--permission-prompt-tool", "stdio",
             };
-            var disallowed = launch.DisallowedTools.Concat(ModelProtection.ClaudeTools(launch.McpUrl)).ToList();
-            if (disallowed.Count > 0) arguments.AddRange(new[] { "--disallowedTools", string.Join(",", disallowed) });
+            if (launch.DisallowedTools.Count > 0) arguments.AddRange(new[] { "--disallowedTools", string.Join(",", launch.DisallowedTools) });
             arguments.AddRange(McpConfiguration.ClaudeArguments(launch.McpUrl));
             arguments.AddRange(new[] { "--append-system-prompt", launch.Instructions });
             if (launch.Model.Length > 0) arguments.AddRange(new[] { "--model", launch.Model });
@@ -922,13 +926,6 @@ namespace RhinoSketchingTool
             }
             string name = Json.Text(request.At("tool_name"));
             JsonMap input = Json.Map(request.At("input"));
-            if (name.StartsWith(ModelProtection.ClaudePrefix, StringComparison.Ordinal)
-                && ModelProtection.Blocks(name.Substring(ModelProtection.ClaudePrefix.Length), input))
-            {
-                Permit(requestId, new JsonMap { ["behavior"] = "deny", ["message"] = ModelProtection.BlockedMessage });
-                Transcript.AddNotice(ModelProtection.BlockedMessage, true);
-                return;
-            }
             if (allowed.Contains(name))
             {
                 Permit(requestId, new JsonMap { ["behavior"] = "allow", ["updatedInput"] = input });
