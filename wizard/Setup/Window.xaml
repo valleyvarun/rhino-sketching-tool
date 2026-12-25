@@ -60,7 +60,8 @@
     </StackPanel>
     <TextBlock x:Name="Note" Text="Internet access is needed to install missing components." Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,18,0,0"/>
     <TextBlock x:Name="Error" Foreground="#C14848" Margin="0,16,0,0" Visibility="Collapsed"/>
-    <CheckBox x:Name="LaunchRhino" Content="Open Rhino" IsChecked="True" Margin="0,22,0,0" Visibility="Collapsed"/>
+    <CheckBox x:Name="LaunchRhino8" Content="Open Rhino 8" Margin="0,12,0,0" Visibility="Collapsed"/>
+    <CheckBox x:Name="LaunchRhino9" Content="Open Rhino 9" Margin="0,12,0,0" Visibility="Collapsed"/>
    </StackPanel>
   </ScrollViewer>
   <Grid Grid.Row="2" Margin="0,26,0,0">

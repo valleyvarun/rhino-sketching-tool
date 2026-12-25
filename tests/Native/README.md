@@ -14,6 +14,38 @@ Checks cover native view capture/restore, duplicate names and identical-camera v
 
 The integration test covers actual drawing/erasing, save/reopen, exact toolbar/picker rendering, and dock/popup bounds for Top, Left and Right at 1200x700, 280x180 and 200x140 viewport sizes. Inspect the exported toolbar and picker images after changing their renderers.
 
+## Visible brush strokes on Rhino 9 for Windows
+
+With Rhino 9 and the .NET 10 SDK installed, run these commands from the repository root.
+
+```powershell
+.\rhino-9-plugin\scripts\Build.ps1 -Stage
+dotnet run --project tests/Native/StrokeDisplay -c Release
+```
+
+The test uses a hidden, empty Rhino 9 viewport with its own settings scheme. It loads
+the staged drawing controller directly. To check another build, append `--` and the
+full path to its `.rhp`. The test draws with Plane, Surface, Cursor and Over View,
+then keeps one stroke in progress. It checks the saved curve count and scans the
+rendered pixels of all five lines. Inspect the result in
+`tests/Native/StrokeDisplay/bin/Release/net10.0-windows/ink.png`.
+
+## Comment placement on Rhino 9 for Windows
+
+After staging the Rhino 9 build, run the following from the repository root.
+
+```powershell
+dotnet run --project tests/Native/StrokeDisplay -c Release -- --comments
+```
+
+Append a path to a `.rhp` to test that copy. The test moves its own hidden Rhino 9
+window to each monitor. The editor briefly appears on each screen. For the original
+regression, use two monitors at 150% scaling with their top edges at different heights
+in Windows display settings. The test compares the physical editor bounds against
+the label in the viewport, allowing two pixels for rounding. It checks multiline
+editing, clicking to reopen a label, cancelling changes, retaining an attachment
+through an edit and rendering both numbered markers in a blank model.
+
 ## Blocks and Rhino groups
 
 `blocks_in_rhino.py` checks the plug-in loaded by Rhino against the staged build and

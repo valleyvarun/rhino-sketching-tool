@@ -27,6 +27,20 @@ Sketching works without an assistant. For chat, install Claude Code or Codex
 and sign in. The plug-in connects to McNeel's Rhino AI host when available.
 The separate Mac installer targets Rhino 8.
 
+## Drawing
+
+Rhino 9 uses round points to paint the brush on Windows and Mac. This keeps strokes
+visible on Direct3D and Metal. Stroke geometry and brush settings use the same file
+format as Rhino 8, so reopening a model also redraws previously saved sketches.
+The [viewport test](../tests/Native/README.md#visible-brush-strokes-on-rhino-9-for-windows)
+checks the ink on screen for all four drawing methods.
+
+On Windows, the comment editor follows the numbered label across monitors.
+Rhino 9 converts the viewport's screen coordinates to the editor's logical
+coordinates using the monitor that contains the label. The
+[comment placement test](../tests/Native/README.md#comment-placement-on-rhino-9-for-windows)
+checks alignment and editing on every connected screen.
+
 ## Build without installing
 
 Run these commands from the repository root. The first builds a standalone

@@ -9,7 +9,8 @@
 3. Click **Install Crayon**. Setup reuses or installs WebView2, RhinoMCP, Claude Code
    and Codex. It replaces Crayon only for the selected versions and keeps your sketches,
    settings and chats.
-4. Click **Finish**. Open a selected Rhino version and type **`Crayon`**.
+4. Choose **Open Rhino 8**, **Open Rhino 9**, both or neither, then click **Finish**.
+   Setup offers only the versions you installed Crayon for. Type **`Crayon`** in Rhino.
 
 The local Windows build is unsigned. For Rhino 9 on Mac or a build from source,
 see the [Rhino 9 instructions](rhino-9-plugin/README.md).

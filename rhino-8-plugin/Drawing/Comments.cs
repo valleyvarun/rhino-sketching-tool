@@ -146,9 +146,6 @@ namespace RhinoSketchingTool
         CommentEditor editor;    // in this box
         Guid lastWritten;        // the comment whose box closed last with its text kept,
         int lastWrittenAt;       // and when (Environment.TickCount)
-#if !MAC
-        ScreenPoint editorAt;    // where the in-place box was last put, in the view's pixels
-#endif
 
         /// <summary>Raised (once Rhino is idle) after sketches, comments or layers have changed.</summary>
         public event EventHandler SceneChanged;
@@ -545,8 +542,6 @@ namespace RhinoSketchingTool
                 return;
             }
             var at = new ScreenPoint(corner.X + (int)Math.Round(label.TextLeft * scale), (int)Math.Round(pill.Bottom - 3 * scale));
-            if (!open && at == editorAt) return;
-            editorAt = at;
             ScreenPoint onScreen = writingView.ClientToScreen(at);
             // The box begins with the paperclip, then the words.
             if (open) editor.Open(onScreen, scale, WritingClip + WritingWidth, WritingRow, writing.Text, WritingClip, ClipIcon(scale, false), ClipIcon(scale, true));
@@ -1399,10 +1394,16 @@ namespace RhinoSketchingTool
         void Place()
         {
             if (form == null || done) return;
-            // (A form's place and size are in pixels at 100 %.)
+            // The form uses logical pixels. Rhino 9's Eto screen origins can differ
+            // from physical monitor origins divided by DPI, even at equal scales.
             int height = (int)Math.Round(BoxHeight);
             var size = new Eto.Drawing.Size((int)width, height);
+#if RHINO9
+            var anchor = Rhino.UI.EtoExtensions.ToEtoScreen(at);
+            var corner = new Eto.Drawing.Point((int)Math.Round(anchor.X), (int)Math.Round(anchor.Y) - height);
+#else
             var corner = new Eto.Drawing.Point((int)Math.Round(at.X / scale), (int)Math.Round(at.Y / scale) - height);
+#endif
             if (form.ClientSize != size)
             {
                 // Growing: up first, then longer, so that it never shows below its place. Shrinking: the other way.
@@ -1459,6 +1460,8 @@ namespace RhinoSketchingTool
         /// <summary>The box's lower left corner has moved (the view under it has).</summary>
         public void MoveTo(ScreenPoint corner, double scale)
         {
+            // Moving a viewport can change its screen origin without changing the point in the view.
+            if (corner == at && scale == this.scale) return;
             at = corner;
             this.scale = scale;
             Place();

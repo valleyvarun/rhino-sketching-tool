@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -32,9 +33,64 @@ static class WizardTests
         finally { Directory.Delete(root, true); }
     }
 
+    static void CheckFinish(Action<bool, string> check, RhinoInstallation eight, RhinoInstallation nine)
+    {
+        var both = new[] { eight, nine };
+        void Exercise(RhinoInstallation[] installed, RhinoInstallation[] selected = null, bool retry = false)
+        {
+            var attempts = new List<RhinoInstallation>();
+            var wizard = new Wizard(both, rhino =>
+            {
+                attempts.Add(rhino);
+                if (retry && attempts.Count == 1) throw new InvalidOperationException("Launch failed");
+            });
+            bool closed = false;
+            wizard.Window.Closed += (s,e) => closed = true;
+            try
+            {
+                wizard.ShowFinish(installed);
+                var finish = (Button)wizard.Window.FindName("Primary");
+                void Click() => finish.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                foreach (var rhino in both)
+                {
+                    var option = (CheckBox)wizard.Window.FindName("LaunchRhino" + rhino.Major);
+                    if (selected == null)
+                        check(installed.Contains(rhino)
+                            ? option.Visibility == Visibility.Visible && ("Open Rhino " + rhino.Major).Equals(option.Content)
+                              && option.IsChecked == (rhino == installed.Last())
+                            : option.Visibility == Visibility.Collapsed,
+                            "Finish offers only installed versions and defaults to the newest, checking Rhino " + rhino.Major);
+                    else option.IsChecked = selected.Contains(rhino);
+                }
+                check(finish.IsEnabled && "Finish".Equals(finish.Content), "Finish is available regardless of launch selection");
+                Click();
+                if (retry)
+                {
+                    check(!closed && attempts.Count == 2 && both.All(attempts.Contains), "A failed launch still allows the other version to open");
+                    Click();
+                    check(closed && attempts.Count == 3 && attempts[2] == attempts[0], "Retry opens only the version that failed");
+                    return;
+                }
+                var expected = selected ?? new[] { installed.Last() };
+                check(closed && attempts.OrderBy(r => r.Major).SequenceEqual(expected),
+                    expected.Any() ? "Finish opens only Rhino " + string.Join(" and ", expected.Select(r => r.Major))
+                                   : "Finish closes without launching Rhino when both boxes are clear");
+            }
+            finally { if (!closed) wizard.Window.Close(); }
+        }
+        Exercise(new[] { eight });
+        Exercise(new[] { nine });
+        Exercise(both);
+        Exercise(both, new[] { eight });
+        Exercise(both, both);
+        Exercise(both, Array.Empty<RhinoInstallation>());
+        Exercise(both, both, retry: true);
+    }
+
     public static void Run(Action<bool, string> check, RhinoInstallation eight, RhinoInstallation nine)
     {
         CheckDetection(check);
+        CheckFinish(check, eight, nine);
         foreach (var detected in new[] { Array.Empty<RhinoInstallation>(), new[] { eight }, new[] { nine }, new[] { eight, nine } })
         {
             var wizard = new Wizard(detected);

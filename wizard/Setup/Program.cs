@@ -44,9 +44,10 @@ namespace CrayonSetup
                     }
                     var app = new Application();
                     var ui = new Wizard(RhinoInstallation.Detect());
-                    if (args.Length == 2 && args[0] == "--preview")
+                    if (args.Length == 2 && (args[0] == "--preview" || args[0] == "--preview-finish"))
                     {
                         // Render the real WPF window without installing or opening another app.
+                        if (args[0] == "--preview-finish") ui.ShowFinish(ui.SelectedTargets);
                         ui.Window.Show(); ui.Window.UpdateLayout();
                         var bitmap = new RenderTargetBitmap((int)ui.Window.ActualWidth, (int)ui.Window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
                         bitmap.Render(ui.Window);
@@ -68,13 +69,16 @@ namespace CrayonSetup
         public Window Window { get; }
         readonly SortedDictionary<int, RhinoInstallation> installations = new SortedDictionary<int, RhinoInstallation>();
         SystemHost host;
-        RhinoInstallation launch;
-        bool busy, done;
+        readonly Action<RhinoInstallation> openRhino;
+        RhinoInstallation[] installed;
+        bool busy;
         T Find<T>(string name) where T : class => Window.FindName(name) as T;
         CheckBox Option(int major) => Find<CheckBox>("InstallRhino" + major);
+        CheckBox LaunchOption(int major) => Find<CheckBox>("LaunchRhino" + major);
         internal RhinoInstallation[] SelectedTargets => installations.Values.Where(r => Option(r.Major).IsChecked == true).ToArray();
-        public Wizard(IEnumerable<RhinoInstallation> detected)
+        public Wizard(IEnumerable<RhinoInstallation> detected, Action<RhinoInstallation> openRhino = null)
         {
+            this.openRhino = openRhino ?? OpenRhino;
             using (var stream = SystemHost.Resource("Window.xaml")) Window = (Window)XamlReader.Load(stream);
             string release = SystemHost.PackageInfo.Version;
             string versionLabel = "v" + (release.EndsWith(".0", StringComparison.Ordinal) && !release.Contains("-")
@@ -126,20 +130,55 @@ namespace CrayonSetup
             Find<Button>("Locate").Visibility = installations.Count == 2 ? Visibility.Collapsed : Visibility.Visible;
             Find<TextBlock>("Error").Visibility = Visibility.Collapsed;
         }
-        void UpdatePrimary() => Find<Button>("Primary").IsEnabled = !busy && (done || SelectedTargets.Length > 0);
+        void UpdatePrimary() => Find<Button>("Primary").IsEnabled = !busy && (installed != null || SelectedTargets.Length > 0);
         void ShowError(string text) { Find<TextBlock>("Error").Text = text; Find<TextBlock>("Error").Visibility = Visibility.Visible; }
+        internal void ShowFinish(RhinoInstallation[] targets)
+        {
+            installed = targets;
+            Find<TextBlock>("Heading").Text = "You're ready to create.";
+            Find<TextBlock>("Description").Text = "Type \"Crayon\" in Rhino to open the tool.";
+            Find<Border>("Summary").Visibility = Visibility.Collapsed;
+            Find<TextBlock>("Note").Visibility = Visibility.Collapsed;
+            Find<TextBlock>("Error").Visibility = Visibility.Collapsed;
+            Find<StackPanel>("ProgressArea").Visibility = Visibility.Collapsed;
+            // The install choices are sorted by major version. Only the newest opens by default.
+            foreach (var rhino in installed)
+            {
+                var option = LaunchOption(rhino.Major);
+                option.Visibility = Visibility.Visible;
+                option.ToolTip = rhino.ExePath;
+                option.IsChecked = rhino == installed.Last();
+            }
+            Find<Button>("Primary").Content = "Finish";
+            Find<Button>("Secondary").Visibility = Visibility.Collapsed;
+            UpdatePrimary();
+        }
+        static void OpenRhino(RhinoInstallation rhino) =>
+            Process.Start(new ProcessStartInfo(rhino.ExePath) { UseShellExecute = true })?.Dispose();
+
+        void Finish()
+        {
+            var failures = new List<string>();
+            foreach (var rhino in installed)
+            {
+                var option = LaunchOption(rhino.Major);
+                if (!option.IsEnabled || option.IsChecked != true) continue;
+                try
+                {
+                    openRhino(rhino);
+                    // If another launch fails, retry only the ones still pending.
+                    option.IsChecked = false;
+                    option.IsEnabled = false;
+                }
+                catch (Exception ex) { failures.Add($"Could not open Rhino {rhino.Major}. {ex.Message}"); }
+            }
+            if (failures.Count == 0) Window.Close();
+            else ShowError(string.Join("\n", failures) + "\nClick Finish to retry or clear the checkbox to skip.");
+        }
         async void InstallOrFinish()
         {
             if (busy) return;
-            if (done)
-            {
-                if (Find<CheckBox>("LaunchRhino").IsChecked == true)
-                {
-                    try { Process.Start(new ProcessStartInfo(launch.ExePath) { UseShellExecute = true }); }
-                    catch (Exception ex) { ShowError("Crayon is installed. Open Rhino from your Start menu. " + ex.Message); return; }
-                }
-                Window.Close(); return;
-            }
+            if (installed != null) { Finish(); return; }
             var targets = SelectedTargets;
             if (targets.Length == 0) return;
             busy = true;
@@ -158,15 +197,7 @@ namespace CrayonSetup
                     Find<ProgressBar>("Progress").Value = value;
                     Find<TextBlock>("ProgressText").Text = text;
                 }, CancellationToken.None);
-                done = true;
-                Find<TextBlock>("Heading").Text = "You're ready to create.";
-                Find<TextBlock>("Description").Text = "Use command \"Crayon\" in Rhino to activate the tool!";
-                Find<StackPanel>("ProgressArea").Visibility = Visibility.Collapsed;
-                launch = targets.Last();
-                Find<CheckBox>("LaunchRhino").Content = "Open Rhino " + launch.Major;
-                Find<CheckBox>("LaunchRhino").Visibility = Visibility.Visible;
-                Find<Button>("Primary").Content = "Finish";
-                Find<Button>("Secondary").Visibility = Visibility.Collapsed;
+                ShowFinish(targets);
             }
             catch (Exception ex)
             {

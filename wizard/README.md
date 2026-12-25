@@ -24,7 +24,8 @@ and targets Rhino 8 on Mac.
   the result. If npm is unreachable, setup uses the minimum version in `CodexCli.cs`.
 - Installs and verifies the corresponding Crayon package for each selected version.
   Unchecked versions keep their packages and plug-in registrations.
-- Offers to open the newest selected Rhino version. Crayon shows its sidebar on first load.
+- Offers **Open Rhino 8** and **Open Rhino 9** for the versions that just received Crayon.
+  Only the newest is checked by default. Select either, both or neither before clicking **Finish**.
 
 Rhino 8 or 9 must already be installed and licensed. Internet access is needed for missing
 dependencies. Agent authentication stays in Crayon, outside the setup wizard. No keys,
@@ -89,10 +90,12 @@ dotnet build wizard/tests/SetupTests.csproj -c Release
 .\wizard\tests\bin\Release\net48\SetupTests.exe --local-check
 # Render the actual wizard without running the installation:
 .\wizard\dist\CrayonSetup.exe --preview C:\absolute\preview.png
+.\wizard\dist\CrayonSetup.exe --preview-finish C:\absolute\finish.png
 ```
 
 Tests cover the real wizard controls with neither, either or both versions detected,
-dependency ordering, repeated installs, retries, Rhino-open guards, verification
+launch choices and launch retries using a simulated opener, dependency ordering,
+repeated installs, retries, Rhino-open guards, verification
 failures, exact package recognition and embedded payload integrity.
 `tests/PackageTests.cs` installs over every kind of existing Crayon listed above, in a
 scratch package folder and a scratch registry key, never Rhino's real ones.

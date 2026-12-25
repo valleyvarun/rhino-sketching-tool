@@ -1,3 +1,6 @@
+#if MAC || RHINO9
+#define POINT_DABS
+#endif
 using System;
 using System.Collections.Generic;
 using System.Drawing.Imaging;
@@ -207,7 +210,7 @@ namespace RhinoSketchingTool
     /// curve, each as wide and as strong as the stroke is there. The dots always face the
     /// camera, so a stroke looks the same from any side.
     ///
-    /// The dots are Rhino "sprites", and two facts about those shape everything here:
+    /// Rhino 8 on Windows uses sprites. Two properties of sprites affect the brush.
     ///
     ///   - A list of sprites is drawn at one size, with one picture. So the dabs are
     ///     sorted into kinds, by size level and by how much of a dab is left at its rim,
@@ -239,11 +242,11 @@ namespace RhinoSketchingTool
         const double LiftSlope = 3;     // strokes clear a surface seen at up to atan(3) = 72 degrees off straight-on
         const double MinLift = 0.002, MaxLift = 0.5; // limits of the lift, as a share of the distance to the camera
 
-#if MAC
-        // Rhino for Mac draws no sprites: its Metal display has yet to be given them (McNeel's
-        // RH-81538, "an OpenGL routine that we need to rewrite for metal"). Points it does
-        // draw. So on a Mac a dab is a round point: a disc of the ink, as wide as the stroke
-        // is there and as strong as the dab. A disc is solid right across, with no soft rim,
+#if POINT_DABS
+        // Rhino 9 on Direct3D and Rhino for Mac on Metal need a brush independent of OpenGL
+        // sprites. Use round points on these builds so every mode can show live and saved ink.
+        // Each dab is a disc with the local width and opacity of the stroke.
+        // A disc is solid right across, with no soft rim,
         // but a faint stroke still fades toward its edges, where fewer discs overlap.
         // Discs of one size and one strength are drawn together.
         //
@@ -299,7 +302,7 @@ namespace RhinoSketchingTool
             for (int i = 1; i < count; i++)
             {
                 double width = (paint.Widths[i - 1] + paint.Widths[i]) / 2;
-#if MAC
+#if POINT_DABS
                 dabs += points[i - 1].DistanceTo(points[i]) / Math.Max(width / DiscCover, smallestStep);
 #else
                 dabs += points[i - 1].DistanceTo(points[i]) / Math.Max(width / Cover(paint.Hardness), smallestStep);
@@ -307,7 +310,7 @@ namespace RhinoSketchingTool
             }
             double stretch = Math.Max(1, dabs / MaxDabs);
 
-#if MAC
+#if POINT_DABS
             var places = new List<Point3d>[MaxLevels * Strengths];
             var turns = new List<float>[MaxLevels * Strengths];
             double phase = Phase(points[0]); // where in its round this stroke's rhythm starts: no two strokes thin out alike
@@ -331,7 +334,7 @@ namespace RhinoSketchingTool
                 // The width usually falls between two size levels. Which of the two the dab
                 // gets is a coin toss weighted toward the closer one, so along a stroke
                 // the levels blend into each other instead of meeting at a visible step.
-#if MAC
+#if POINT_DABS
                 // A set of solid discs of uniformly varying diameter approximates a dab
                 // with a solid centre and a linear fade towards its rim. At hardness 1
                 // every disc has full diameter. Use their mean diameter for ink coverage.
@@ -347,7 +350,7 @@ namespace RhinoSketchingTool
                 level = Math.Max(0, Math.Min(MaxLevels - 1, level));
 
                 double wanted = Math.Min(0.995, paint.Opacity * flow); // how opaque the stroke should be here
-#if MAC
+#if POINT_DABS
                 double coverage = width * (1 + minimum) / 2;
                 double step = Math.Max(width / DiscCover, smallestStep) * stretch;
                 if (Dab(wanted, coverage, 1, ref step, out double alpha, out _))
@@ -358,7 +361,7 @@ namespace RhinoSketchingTool
                 if (Dab(wanted, widths[level], localHardness, ref step, out double alpha, out int rim))
 #endif
                 {
-#if MAC
+#if POINT_DABS
                     // Which of the strengths a disc gets: the two either side of what it should be, turn and
                     // turn about, so that they average out right. The weakest of them is the faintest dab
                     // there is (alpha is never under that), so no disc is fainter than Rhino is known to
@@ -371,7 +374,7 @@ namespace RhinoSketchingTool
 #endif
                     if (places[kind] == null) places[kind] = new List<Point3d>();
                     places[kind].Add(place);
-#if MAC
+#if POINT_DABS
                     if (turns[kind] == null) turns[kind] = new List<float>();
                     turns[kind].Add((float)Rhythm(index, 0.6180339887498949, phase));
 #else
@@ -397,7 +400,7 @@ namespace RhinoSketchingTool
             for (int i = 0; i < places.Length; i++)
             {
                 if (places[i] == null) continue;
-#if MAC
+#if POINT_DABS
                 int level = i / Strengths, strength = i % Strengths;
                 double ink = Faintest + (1 - Faintest) * strength / (Strengths - 1);
                 kinds.Add(new Kind { Places = places[i].ToArray(), Turns = turns[i].ToArray(), Ink = Color.FromArgb((int)Math.Round(255 * ink), color), Width = (float)widths[level] });
@@ -482,7 +485,7 @@ namespace RhinoSketchingTool
             display.PushModelTransform(placement);
             try
             {
-#if MAC
+#if POINT_DABS
                 PaintDiscs(display, viewport);
 #else
                 foreach (Kind kind in kinds)
@@ -512,7 +515,7 @@ namespace RhinoSketchingTool
             return Transform.Scale(camera, scale);
         }
 
-#if MAC
+#if POINT_DABS
         // The discs of one kind, sorted by how far off they are; and how much smaller each such run is drawn.
         [ThreadStatic] static List<Point3d>[] runs;
         [ThreadStatic] static double[] shrinks;
@@ -582,8 +585,10 @@ namespace RhinoSketchingTool
 
             // Projected widths are in viewport units. The minimum point and the
             // subpixel thinning rule below both use physical framebuffer pixels.
+#if MAC
             var port = viewport.ViewportType == ViewportType.DetailViewport ? viewport.ParentView.MainViewport : viewport;
             pixels *= MacDisplay.FramePixelsPerUnit(display.FrameSize, port.Size, density);
+#endif
             if (count == 1)
             {
                 foreach (Kind kind in kinds)
@@ -630,7 +635,7 @@ namespace RhinoSketchingTool
 
         // A disc cannot be drawn thinner than a pixel. Where a stroke is thinner than that its discs
         // are a pixel wide, and fewer: as much fewer as they are too big, by area. So a stroke fades
-        // as it shrinks into the distance, as on Windows, instead of hardening into a solid line.
+        // as it shrinks into the distance.
         // Which of the discs stay goes by each one's "turn" (see Rhythm), so those that stay are
         // spread evenly along the stroke, and are the same ones every time it is painted.
         static bool Kept(double turn, double width) => width >= 1 || turn < width * width;
