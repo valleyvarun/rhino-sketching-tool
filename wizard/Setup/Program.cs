@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -28,19 +30,20 @@ namespace CrayonSetup
                 }
                 try
                 {
-                    // Install-Package.ps1 uses the very same package and activation checks as setup.
+                    // rhino-8-plugin/scripts/Install-Package.ps1 requests only the Rhino 8 package.
                     if (pluginOnly)
                     {
-                        using (var host = new SystemHost(SystemHost.FindRhino()))
+                        var rhino = RhinoInstallation.Find(8);
+                        using (var host = new SystemHost())
                         {
-                            if (host.Rhino == null || host.RhinoRunning) return 1;
-                            host.InstallPlugin(CancellationToken.None).GetAwaiter().GetResult();
-                            host.VerifyPlugin();
+                            if (rhino == null || host.RhinoRunning) return 1;
+                            host.InstallPlugin(rhino, CancellationToken.None).GetAwaiter().GetResult();
+                            host.VerifyPlugin(rhino);
                         }
                         return 0;
                     }
                     var app = new Application();
-                    var ui = new Wizard();
+                    var ui = new Wizard(RhinoInstallation.Detect());
                     if (args.Length == 2 && args[0] == "--preview")
                     {
                         // Render the real WPF window without installing or opening another app.
@@ -63,11 +66,14 @@ namespace CrayonSetup
     internal sealed class Wizard
     {
         public Window Window { get; }
+        readonly SortedDictionary<int, RhinoInstallation> installations = new SortedDictionary<int, RhinoInstallation>();
         SystemHost host;
-        string rhino;
+        RhinoInstallation launch;
         bool busy, done;
         T Find<T>(string name) where T : class => Window.FindName(name) as T;
-        public Wizard()
+        CheckBox Option(int major) => Find<CheckBox>("InstallRhino" + major);
+        internal RhinoInstallation[] SelectedTargets => installations.Values.Where(r => Option(r.Major).IsChecked == true).ToArray();
+        public Wizard(IEnumerable<RhinoInstallation> detected)
         {
             using (var stream = SystemHost.Resource("Window.xaml")) Window = (Window)XamlReader.Load(stream);
             string release = SystemHost.PackageInfo.Version;
@@ -89,27 +95,38 @@ namespace CrayonSetup
             Find<Button>("Secondary").Click += (s,e) => Window.Close();
             Find<Button>("Locate").Click += (s,e) =>
             {
-                var dialog = new OpenFileDialog { Title = "Select Rhino 8", Filter = "Rhino|Rhino.exe" };
+                var dialog = new OpenFileDialog { Title = "Select Rhino 8 or Rhino 9", Filter = "Rhino|Rhino.exe" };
                 if (dialog.ShowDialog(Window) == true)
                 {
-                    if (SystemHost.ValidRhino(dialog.FileName)) { rhino = dialog.FileName; Ready(); }
-                    else ShowError("Choose Rhino.exe from a Rhino 8 installation. Rhino 7 and Rhino 9 are not supported by this installer.");
+                    var rhino = RhinoInstallation.FromExecutable(dialog.FileName);
+                    if (rhino != null) AddInstallation(rhino);
+                    else ShowError("Choose Rhino.exe from a Rhino 8 or Rhino 9 installation.");
                 }
             };
             Window.Closing += (s,e) => { if (busy) { e.Cancel = true; return; } host?.Dispose(); };
-            rhino = SystemHost.FindRhino(); Ready();
+            foreach (int major in new[] { 8, 9 })
+            {
+                Option(major).Checked += (s,e) => UpdatePrimary();
+                Option(major).Unchecked += (s,e) => UpdatePrimary();
+            }
+            foreach (var rhino in detected) AddInstallation(rhino);
+            if (installations.Count == 0)
+                ShowError("Install and activate Rhino 8 or 9 first. If Rhino is already installed, use Find Rhino to select Rhino.exe.");
+            UpdatePrimary();
         }
         void SetBrush(string name, string color) => Window.Resources[name] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
-        void Ready()
+        void AddInstallation(RhinoInstallation rhino)
         {
-            bool found = rhino != null;
-            Find<TextBlock>("RhinoStatus").Text = found ? "Rhino 8 found" : "Rhino 8 is required";
-            Find<TextBlock>("RhinoStatus").ToolTip = rhino;
-            Find<Button>("Primary").IsEnabled = found;
-            Find<Button>("Locate").Visibility = found ? Visibility.Collapsed : Visibility.Visible;
-            if (!found) ShowError("Install and activate Rhino 8 first, then return to setup. If it is already installed, select it below.");
-            else Find<TextBlock>("Error").Visibility = Visibility.Collapsed;
+            installations[rhino.Major] = rhino;
+            var option = Option(rhino.Major);
+            option.ToolTip = rhino.ExePath;
+            option.Visibility = Visibility.Visible;
+            option.IsChecked = true;
+            Find<TextBlock>("RhinoStatus").Visibility = Visibility.Collapsed;
+            Find<Button>("Locate").Visibility = installations.Count == 2 ? Visibility.Collapsed : Visibility.Visible;
+            Find<TextBlock>("Error").Visibility = Visibility.Collapsed;
         }
+        void UpdatePrimary() => Find<Button>("Primary").IsEnabled = !busy && (done || SelectedTargets.Length > 0);
         void ShowError(string text) { Find<TextBlock>("Error").Text = text; Find<TextBlock>("Error").Visibility = Visibility.Visible; }
         async void InstallOrFinish()
         {
@@ -118,11 +135,13 @@ namespace CrayonSetup
             {
                 if (Find<CheckBox>("LaunchRhino").IsChecked == true)
                 {
-                    try { Process.Start(new ProcessStartInfo(rhino) { UseShellExecute = true }); }
+                    try { Process.Start(new ProcessStartInfo(launch.ExePath) { UseShellExecute = true }); }
                     catch (Exception ex) { ShowError("Crayon is installed. Open Rhino from your Start menu. " + ex.Message); return; }
                 }
                 Window.Close(); return;
             }
+            var targets = SelectedTargets;
+            if (targets.Length == 0) return;
             busy = true;
             Find<Button>("Primary").IsEnabled = Find<Button>("Secondary").IsEnabled = false;
             Find<TextBlock>("Error").Visibility = Visibility.Collapsed;
@@ -133,8 +152,8 @@ namespace CrayonSetup
             Find<StackPanel>("ProgressArea").Visibility = Visibility.Visible;
             try
             {
-                if (host == null) host = new SystemHost(rhino);
-                await new Installer(host).Install(new SetupOptions(), (value, text) =>
+                if (host == null) host = new SystemHost();
+                await new Installer(host).Install(new SetupOptions(targets), (value, text) =>
                 {
                     Find<ProgressBar>("Progress").Value = value;
                     Find<TextBlock>("ProgressText").Text = text;
@@ -143,6 +162,8 @@ namespace CrayonSetup
                 Find<TextBlock>("Heading").Text = "You're ready to create.";
                 Find<TextBlock>("Description").Text = "Use command \"Crayon\" in Rhino to activate the tool!";
                 Find<StackPanel>("ProgressArea").Visibility = Visibility.Collapsed;
+                launch = targets.Last();
+                Find<CheckBox>("LaunchRhino").Content = "Open Rhino " + launch.Major;
                 Find<CheckBox>("LaunchRhino").Visibility = Visibility.Visible;
                 Find<Button>("Primary").Content = "Finish";
                 Find<Button>("Secondary").Visibility = Visibility.Collapsed;
@@ -151,11 +172,12 @@ namespace CrayonSetup
             {
                 Find<TextBlock>("Heading").Text = "Let's finish setting up.";
                 Find<TextBlock>("Description").Text = "Completed components are kept. Retry will pick up from here.";
-                Find<TextBlock>("ProgressText").Text = "Setup needs your attention";
+                Find<StackPanel>("ProgressArea").Visibility = Visibility.Collapsed;
+                Find<Border>("Summary").Visibility = Visibility.Visible;
                 Find<Button>("Primary").Content = "Retry";
                 ShowError(ex is OperationCanceledException ? "The download or installer took too long. Check your connection and retry." : ex.Message);
             }
-            finally { busy = false; Find<Button>("Primary").IsEnabled = Find<Button>("Secondary").IsEnabled = true; }
+            finally { busy = false; UpdatePrimary(); Find<Button>("Secondary").IsEnabled = true; }
         }
     }
 }

@@ -2,4 +2,8 @@
  <PropertyGroup><TargetFramework>net48</TargetFramework><OutputType>Exe</OutputType><LangVersion>latest</LangVersion></PropertyGroup>
  <ItemGroup><ProjectReference Include="../CrayonSetup.csproj"/></ItemGroup>
  <ItemGroup><Reference Include="System.IO.Compression"/></ItemGroup>
+ <ItemGroup>
+  <Reference Include="PresentationCore"/><Reference Include="PresentationFramework"/>
+  <Reference Include="WindowsBase"/><Reference Include="System.Xaml"/>
+ </ItemGroup>
 </Project>

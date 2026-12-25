@@ -16,7 +16,8 @@
     <Compile Include="../rhino-8-plugin/Infrastructure/AgentProcess.cs" Link="Shared/AgentProcess.cs"/>
     <EmbeddedResource Include="Setup/Window.xaml" LogicalName="CrayonSetup.Window.xaml"/>
     <EmbeddedResource Include="Assets/crayon-mark.png" LogicalName="CrayonSetup.logo.png"/>
-    <EmbeddedResource Include="bin/payload/crayon.yak" LogicalName="CrayonSetup.plugin.yak"/>
+    <EmbeddedResource Include="bin/payload/crayon8.yak" LogicalName="CrayonSetup.plugin8.yak"/>
+    <EmbeddedResource Include="bin/payload/crayon9.yak" LogicalName="CrayonSetup.plugin9.yak"/>
     <EmbeddedResource Include="bin/payload/package-info.txt" LogicalName="CrayonSetup.package-info.txt"/>
   </ItemGroup>
   <Target Name="PrepareSetupManifest" BeforeTargets="PrepareForBuild" DependsOnTargets="GetAssemblyVersion">

@@ -18,6 +18,14 @@
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  <Style TargetType="CheckBox">
+   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="FontSize" Value="15"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="Padding" Value="8,0,0,0"/>
+   <Setter Property="Cursor" Value="Hand"/>
+  </Style>
  </Window.Resources>
  <Grid Margin="36,25,36,28">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -32,10 +40,17 @@
     <TextBlock x:Name="Description" Text="Bring sketching, comments and your favourite agents into Rhino." Foreground="{DynamicResource Muted}" Margin="0,14,0,24" FontSize="15"/>
     <Border x:Name="Summary" CornerRadius="16" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="22,18">
      <StackPanel>
-      <TextBlock x:Name="RhinoStatus" Text="Finding Rhino 8…" FontWeight="SemiBold"/>
-      <TextBlock Text="Crayon + RhinoMCP" Margin="0,16,0,0"/>
-      <TextBlock Text="Claude Code + Codex" Margin="0,12,0,0"/>
-      <TextBlock Text="Existing installations are reused." Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,16,0,0"/>
+      <DockPanel LastChildFill="True">
+       <Button x:Name="Locate" Content="Find Rhino…" DockPanel.Dock="Right" VerticalAlignment="Center" Padding="12,6" FontSize="13"/>
+       <StackPanel VerticalAlignment="Center">
+        <CheckBox x:Name="InstallRhino8" Content="Install for Rhino 8" Margin="0,5" Visibility="Collapsed"/>
+        <CheckBox x:Name="InstallRhino9" Content="Install for Rhino 9" Margin="0,5" Visibility="Collapsed"/>
+        <TextBlock x:Name="RhinoStatus" Text="No supported Rhino version found" FontWeight="SemiBold" Margin="0,0,12,0"/>
+       </StackPanel>
+      </DockPanel>
+      <Border Height="1" Background="{DynamicResource Line}" Margin="0,15"/>
+      <TextBlock Text="RhinoMCP, Claude Code and Codex"/>
+      <TextBlock Text="Setup reuses existing installations." Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,6,0,0"/>
      </StackPanel>
     </Border>
     <StackPanel x:Name="ProgressArea" Visibility="Collapsed" Margin="0,16,0,0">
@@ -43,9 +58,8 @@
      <TextBlock x:Name="ProgressText" Margin="0,16,0,0"/>
      <TextBlock Text="Downloads can take a few minutes. You can leave this window open." Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,8,0,0"/>
     </StackPanel>
-    <TextBlock x:Name="Note" Text="For Rhino 8 on Windows. Internet access is needed to install missing components." Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,18,0,0"/>
+    <TextBlock x:Name="Note" Text="Internet access is needed to install missing components." Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,18,0,0"/>
     <TextBlock x:Name="Error" Foreground="#C14848" Margin="0,16,0,0" Visibility="Collapsed"/>
-    <Button x:Name="Locate" Content="Find Rhino 8…" HorizontalAlignment="Left" Margin="0,16,0,0" Visibility="Collapsed"/>
     <CheckBox x:Name="LaunchRhino" Content="Open Rhino" IsChecked="True" Margin="0,22,0,0" Visibility="Collapsed"/>
    </StackPanel>
   </ScrollViewer>

@@ -15,7 +15,7 @@ namespace CrayonSetup
     /// with other contents, the remains of an interrupted install, or a Crayon that Rhino has
     /// registered from some other folder (a developer build, a hand-installed .rhp).
     ///
-    /// What Rhino 8 goes by when it starts (observed in Rhino 8.32), all of it set here:
+    /// Each Rhino major version has its own settings and packages. Examples for Rhino 8:
     ///  - packages\8.0\crayon-rhino\manifest.txt names the active version folder. Rhino loads
     ///    the plug-in from there, ignores every other folder beside it, and removes those
     ///    the next time it starts.
@@ -33,13 +33,12 @@ namespace CrayonSetup
         public const string Name = "crayon-rhino";
         public const string PluginFile = "RhinoSketchingTool.rhp";
         public const string PluginId = "299a696b-aeb1-4c25-bd67-f6c04f5bed05";
-        public const string Rhino8 = @"Software\McNeel\Rhinoceros\8.0";
 
         readonly string folder, version, hash, registration, options;
         readonly Action<string> log;
 
-        /// <param name="packageRoot">Rhino's package folder for this user (…\packages\8.0).</param>
-        /// <param name="rhinoKey">Rhino 8's settings, a key under HKEY_CURRENT_USER.</param>
+        /// <param name="packageRoot">This user's package folder for the selected Rhino version.</param>
+        /// <param name="rhinoKey">The corresponding Rhino version's settings under HKEY_CURRENT_USER.</param>
         /// <param name="hash">SHA-256 of the plug-in file inside the bundled package.</param>
         public CrayonPackage(string packageRoot, string rhinoKey, string version, string hash, Action<string> log = null)
         {

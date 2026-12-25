@@ -7,8 +7,12 @@ The finished plug-in runs independently of the Rhino 8 folder and installation.
 
 ## Install
 
-With Rhino 9 and the .NET 10 SDK installed, close Rhino and run this command in
-PowerShell from the repository root. On macOS use PowerShell 7.
+On Windows, close Rhino and open [CrayonSetup.exe](../wizard/dist/CrayonSetup.exe).
+Select **Install for Rhino 9**. If setup also detects Rhino 8, clear its checkbox
+to leave that installation unchanged.
+
+To build and install from source, install Rhino 9 and the .NET 10 SDK, close Rhino
+and run this command in PowerShell from the repository root. On macOS use PowerShell 7.
 
 ```powershell
 ./rhino-9-plugin/scripts/Install-Package.ps1
@@ -21,7 +25,7 @@ shared with Rhino 8. Choose one installation method per Rhino version.
 
 Sketching works without an assistant. For chat, install Claude Code or Codex
 and sign in. The plug-in connects to McNeel's Rhino AI host when available.
-The Rhino 8 setup wizard and Mac installer remain specific to Rhino 8.
+The separate Mac installer targets Rhino 8.
 
 ## Build without installing
 

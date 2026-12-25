@@ -12,8 +12,8 @@ function Get-CrayonSourceHash([ValidateSet('win','mac')][string]$Platform) {
     $files = @('Directory.Build.props', 'release.version.txt', 'rhino-8-plugin/Assets/Brand/crayon-mark.svg')
     $dirs = @('rhino-8-plugin')
     if ($Platform -eq 'win') {
-        $dirs += 'wizard/Setup'
-        $files += 'wizard/CrayonSetup.csproj', 'wizard/app.manifest'
+        $dirs += 'rhino-9-plugin', 'wizard/Setup'
+        $files += 'wizard/CrayonSetup.csproj', 'wizard/app.manifest', 'wizard/scripts/Build.ps1'
     } else {
         $dirs += 'mac/installer', 'mac/package'
         $files += 'mac/plugin/RhinoSketchingTool.Mac.csproj'
@@ -25,7 +25,7 @@ function Get-CrayonSourceHash([ValidateSet('win','mac')][string]$Platform) {
         $inputs = @(Get-ChildItem -LiteralPath $base -File)
         foreach ($child in $children) { $inputs += Get-ChildItem -LiteralPath $child.FullName -Recurse -File }
         foreach ($file in $inputs) {
-            if ($dir -ne 'rhino-8-plugin' -or $file.Extension -in '.cs','.csproj','.html') {
+            if ($dir -notlike 'rhino-*-plugin' -or $file.Extension -in '.cs','.csproj','.html') {
                 $files += $file.FullName.Substring($root.Length + 1).Replace('\','/')
             }
         }

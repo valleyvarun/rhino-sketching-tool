@@ -1,21 +1,26 @@
 using System;
-using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace CrayonSetup
 {
-    internal sealed class SetupOptions { public bool Claude = true, Codex = true; }
+    internal sealed class SetupOptions
+    {
+        public RhinoInstallation[] Targets { get; }
+        public bool Claude = true, Codex = true;
+        public SetupOptions(params RhinoInstallation[] targets) { Targets = targets.ToArray(); }
+    }
     internal interface ISetupHost
     {
         bool RhinoRunning { get; }
         /// <summary>Rhino's windows are gone but its process has not ended yet.</summary>
         bool RhinoClosing { get; }
         Task EnsureWebView(CancellationToken token);
-        Task EnsureMcp(CancellationToken token);
+        Task EnsureMcp(RhinoInstallation rhino, CancellationToken token);
         Task EnsureAgent(string provider, CancellationToken token);
-        Task InstallPlugin(CancellationToken token);
-        void VerifyPlugin();
+        Task InstallPlugin(RhinoInstallation rhino, CancellationToken token);
+        void VerifyPlugin(RhinoInstallation rhino);
     }
     internal sealed class Installer
     {
@@ -25,19 +30,30 @@ namespace CrayonSetup
         public Installer(ISetupHost host) { this.host = host; }
         public async Task Install(SetupOptions options, Action<int, string> progress, CancellationToken token)
         {
+            if (options.Targets.Length == 0) throw new InvalidOperationException("Select at least one Rhino version to install Crayon.");
             await RequireRhinoClosed(2, progress, token);
             progress(8, "Preparing the Crayon interface");
             await host.EnsureWebView(token);
-            progress(25, "Connecting Rhino to your agents");
-            await host.EnsureMcp(token);
+            int percent = 25;
+            foreach (var rhino in options.Targets)
+            {
+                progress(percent, $"Connecting Rhino {rhino.Major} to your agents");
+                await host.EnsureMcp(rhino, token);
+                percent += 10;
+            }
             if (options.Claude) { progress(45, "Setting up Claude Code"); await host.EnsureAgent("claude", token); }
             if (options.Codex) { progress(65, "Setting up Codex"); await host.EnsureAgent("codex", token); }
-            token.ThrowIfCancellationRequested();
-            await RequireRhinoClosed(80, progress, token); // It may have been opened during a download.
-            progress(85, "Installing Crayon in Rhino 8");
-            // Once the package is being replaced, let that finish before allowing the window to close.
-            await host.InstallPlugin(CancellationToken.None);
-            host.VerifyPlugin();
+            percent = 85;
+            foreach (var rhino in options.Targets)
+            {
+                token.ThrowIfCancellationRequested();
+                await RequireRhinoClosed(percent, progress, token); // It may have been opened during a download.
+                progress(percent, $"Installing Crayon in Rhino {rhino.Major}");
+                // Finish replacing and verifying each package before moving on.
+                await host.InstallPlugin(rhino, CancellationToken.None);
+                host.VerifyPlugin(rhino);
+                percent += 7;
+            }
             progress(100, "Crayon is installed");
         }
         async Task RequireRhinoClosed(int percent, Action<int, string> progress, CancellationToken token)

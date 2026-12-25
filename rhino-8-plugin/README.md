@@ -4,7 +4,7 @@ Crayon combines pressure-sensitive sketching, pinned comments, saved-view annota
 and an assistant in Rhino's dockable sidebar. Run the `Crayon` Rhino command to open it.
 
 The [Rhino 9 project](../rhino-9-plugin/README.md) compiles the same source files
-against RhinoCommon 9. Use that project to build or install Crayon for Rhino 9.
+against RhinoCommon 9. [Windows setup](../wizard/README.md) supports both versions.
 
 ## Build and load
 
@@ -29,8 +29,8 @@ otherwise a hidden updater waits for Rhino to close and then installs automatica
 The previous build is backed up alongside the installed file. Update status is written
 to `bin/update-status.txt`. If Crayon was installed with the setup wizard, Rhino loads the
 package in `%APPDATA%\McNeel\Rhinoceros\packages\8.0\crayon-rhino` instead: close Rhino and run
-`.\scripts\Install-Package.ps1` to build Windows setup and install its embedded package
-without changing dependencies. Setup activates the release from `release.version.txt`
+`.\scripts\Install-Package.ps1` to build Windows setup with the .NET 10 SDK and install
+only its Rhino 8 package without changing dependencies. Setup activates the release from `release.version.txt`
 even if an earlier build used that number. `scripts/Update-Plugin.ps1` updates only the
 developer copy in `bin/Release`.
 You can also run `dotnet build RhinoSketchingTool.csproj -c Release` directly from

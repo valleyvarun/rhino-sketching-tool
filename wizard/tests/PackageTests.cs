@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Threading;
 using CrayonSetup;
 using Microsoft.Win32;
 
@@ -30,10 +31,13 @@ static class PackageTests
         try
         {
             var release = SystemHost.PackageInfo;
-            check(Throws(() => SystemHost.ParsePackageInfo(Previous + "\n" + release.Hash)),
+            check(Throws(() => SystemHost.ParsePackageInfo(Previous + "\n" + release.Hash8 + "\n" + release.Hash9)),
                 "Setup rejects a different release in package-info.txt before preparing dependencies");
-            check(Throws(() => SystemHost.ParsePackageInfo(release.Version + "\n")),
-                "Setup rejects missing package hash metadata");
+            string metadata = release.Version + "\n" + release.Hash8;
+            check(Throws(() => SystemHost.ParsePackageInfo(metadata)) &&
+                Throws(() => SystemHost.ParsePackageInfo(metadata + "\nbad")) &&
+                Throws(() => SystemHost.ParsePackageInfo(metadata + "\n" + release.Hash8)),
+                "Setup requires two distinct, well-formed package hashes");
 
             // 1. A computer that never had Crayon.
             var p = Fresh(registryScratch, out string root);
@@ -176,9 +180,9 @@ static class PackageTests
             check(!Throws(p.Verify), "Verification passes after a clean install");
 
             // Exercise the actual release payload over the last timestamped public package.
-            p = Fresh(registryScratch, out root, release.Version, release.Hash);
+            p = Fresh(registryScratch, out root, release.Version, release.Hash8);
             Register(Existing(root, "1.0.0-dev.20261119053641", "previous public release", active: true));
-            p.Install(() => SystemHost.Resource("plugin.yak"));
+            p.Install(() => SystemHost.Resource("plugin8.yak"));
             p.Verify();
             check(Folders(root).SequenceEqual(new[] { release.Version }) && Same(Registered(), p.Plugin),
                 "The shipped payload takes over the previous public release's active folder and registration");
@@ -189,6 +193,33 @@ static class PackageTests
                 FileVersionInfo.GetVersionInfo(setup.Location).ProductVersion == release.Version &&
                 FileVersionInfo.GetVersionInfo(p.Plugin).ProductVersion == release.Version,
                 "Setup, its Yak manifest and the installed Rhino assembly identify the same release");
+
+            // Use the actual installation code with isolated package folders and registrations.
+            string packages = Path.Combine(scratch, "packages");
+            string settings = registryScratch + @"\Rhinoceros";
+            string Plugin(string major) => Path.Combine(packages, major, CrayonPackage.Name, release.Version, CrayonPackage.PluginFile);
+            var eight = new RhinoInstallation(8, @"C:\Rhino 8\System\Rhino.exe");
+            var nine = new RhinoInstallation(9, @"C:\Rhino 9\System\Rhino.exe");
+            using (var host = new SystemHost(packages, settings))
+            {
+                rhinoKey = settings + @"\8.0";
+                string old8 = Existing(Path.Combine(packages, "8.0"), Previous, "original", active: true);
+                Register(old8);
+                rhinoKey = settings + @"\9.0";
+                Register(Existing(Path.Combine(packages, "9.0"), Previous, "original", active: true));
+                host.InstallPlugin(nine, CancellationToken.None).GetAwaiter().GetResult();
+                host.VerifyPlugin(nine);
+                check(Same(Registered(), Plugin("9.0")) && CrayonPackage.Hash(Plugin("9.0")) == release.Hash9,
+                    "Rhino 9 receives the bundled Rhino 9 plug-in and registration");
+                rhinoKey = settings + @"\8.0";
+                check(Same(Registered(), old8) && File.ReadAllText(old8) == "original" && !File.Exists(Plugin("8.0")),
+                    "Installing only for Rhino 9 leaves Rhino 8 untouched");
+                host.InstallPlugin(eight, CancellationToken.None).GetAwaiter().GetResult();
+                host.VerifyPlugin(eight);
+                host.VerifyPlugin(nine);
+                check(Same(Registered(), Plugin("8.0")) && CrayonPackage.Hash(Plugin("8.0")) == release.Hash8,
+                    "Adding Rhino 8 installs the separate Rhino 8 package and preserves Rhino 9");
+            }
         }
         finally
         {

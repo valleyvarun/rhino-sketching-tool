@@ -24,13 +24,15 @@ function Read-PackageText($zip, $name) {
     try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
 }
 
-function Test-CrayonPackage([IO.Stream]$stream, $platform, $expectedHash) {
+function Test-CrayonPackage([IO.Stream]$stream, $platform, $major, $expectedHash) {
+    if (!$stream) { throw "Missing Rhino $major package for $platform." }
     $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Read)
     $plugin = [IO.Path]::GetTempFileName()
     try {
         $manifest = (Read-PackageText $zip 'manifest.yml') -split '\r?\n'
-        if ($manifest -notcontains "version: $version" -or $manifest -notcontains "platform: $platform") {
-            throw "Wrong Yak package for Crayon $version ($platform)."
+        if ($manifest -notcontains 'name: crayon-rhino' -or $manifest -notcontains "version: $version" -or
+            $manifest -notcontains "platform: $platform") {
+            throw "Wrong Yak package for Crayon $version (Rhino $major, $platform)."
         }
         if ((Read-PackageText $zip 'crayon-source.sha256') -ne (Get-CrayonSourceHash $platform)) {
             throw "The $platform installer is out of date with the source code. Rebuild it before publishing."
@@ -38,7 +40,7 @@ function Test-CrayonPackage([IO.Stream]$stream, $platform, $expectedHash) {
         [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('RhinoSketchingTool.rhp'), $plugin, $true)
         if ([Diagnostics.FileVersionInfo]::GetVersionInfo($plugin).ProductVersion -ne $version -or
             (Get-FileHash -LiteralPath $plugin).Hash -ne $expectedHash) {
-            throw "The $platform installer contains a plug-in with the wrong version or checksum."
+            throw "The $platform installer contains a Rhino $major plug-in with the wrong version or checksum."
         }
     } finally {
         $zip.Dispose()
@@ -48,11 +50,16 @@ function Test-CrayonPackage([IO.Stream]$stream, $platform, $expectedHash) {
 
 $setup = [Reflection.Assembly]::ReflectionOnlyLoad([IO.File]::ReadAllBytes($windows.FullName))
 $info = [IO.StreamReader]::new($setup.GetManifestResourceStream('CrayonSetup.package-info.txt'))
-try { $bundled = $info.ReadLine(); $pluginHash = $info.ReadLine() } finally { $info.Dispose() }
+try {
+    $bundled = $info.ReadLine()
+    $pluginHashes = @{ 8 = $info.ReadLine(); 9 = $info.ReadLine() }
+} finally { $info.Dispose() }
 if ($windows.VersionInfo.ProductVersion -ne $version -or $bundled -ne $version) {
     throw "The site advertises $version but Windows setup is $($windows.VersionInfo.ProductVersion) and bundles $bundled. Run wizard/scripts/Build.ps1."
 }
-Test-CrayonPackage $setup.GetManifestResourceStream('CrayonSetup.plugin.yak') win $pluginHash
+foreach ($major in 8, 9) {
+    Test-CrayonPackage $setup.GetManifestResourceStream("CrayonSetup.plugin$major.yak") win $major $pluginHashes[$major]
+}
 
 $tar = "$env:SystemRoot/System32/tar.exe"
 $distribution = [xml](& $tar -xOf $mac.FullName Distribution)
@@ -70,7 +77,7 @@ try {
     $engine = Get-Content -LiteralPath "$scratch/engine.sh" -Raw
     if ($engine -notmatch ('(?m)^VERSION="' + [Regex]::Escape($version) + '"$') -or
         $engine -notmatch '(?m)^PLUGIN_SHA256="([A-F0-9]{64})"$') { throw 'Mac setup metadata does not match the release.' }
-    Test-CrayonPackage ([IO.File]::OpenRead("$scratch/$yak")) mac $Matches[1]
+    Test-CrayonPackage ([IO.File]::OpenRead("$scratch/$yak")) mac 8 $Matches[1]
 } finally {
     if ([IO.Path]::GetDirectoryName($scratch) -eq [IO.Path]::GetTempPath().TrimEnd('\')) {
         Remove-Item -LiteralPath $scratch -Recurse -Force

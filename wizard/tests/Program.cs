@@ -5,7 +5,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using CrayonSetup;
 using System.IO;
-using System.IO.Compression;
 class FakeHost : ISetupHost
 {
  bool running;
@@ -13,58 +12,89 @@ class FakeHost : ISetupHost
  public int ExitsAfterChecks = -1;
  public bool RhinoRunning { get { if(ExitsAfterChecks>=0&&ExitsAfterChecks--==0) running=false; return running; } set { running=value; } }
  public bool RhinoClosing { get; set; }
- public bool FailMcp, OpenDuringDownload, FailVerify;
+ public bool FailMcp, OpenDuringDownload, OpenDuringInstall;
+ public int FailVerify;
  public readonly List<string> Calls = new List<string>();
- readonly HashSet<string> installed = new HashSet<string>();
- Task Step(string name) { if(installed.Add(name)) Calls.Add(name); return Task.CompletedTask; }
+ public readonly List<(int Percent,string Message)> Progress = new List<(int,string)>();
+ Task Step(string name) { Calls.Add(name); return Task.CompletedTask; }
  public Task EnsureWebView(CancellationToken t) => Step("webview");
- public Task EnsureMcp(CancellationToken t) { if(FailMcp) throw new Exception("Network unavailable"); return Step("mcp"); }
+ public Task EnsureMcp(RhinoInstallation rhino,CancellationToken t) { if(FailMcp) throw new Exception("Network unavailable"); return Step("mcp"+rhino.Major); }
  public Task EnsureAgent(string name,CancellationToken t) { if(OpenDuringDownload) RhinoRunning=true; return Step(name); }
- public Task InstallPlugin(CancellationToken t) => Step("plugin");
- public void VerifyPlugin() { if(FailVerify) throw new Exception("Verification failed"); Calls.Add("verified"); }
+ public Task InstallPlugin(RhinoInstallation rhino,CancellationToken t) { if(OpenDuringInstall) RhinoRunning=true; return Step("plugin"+rhino.Major); }
+ public void VerifyPlugin(RhinoInstallation rhino) { Calls.Add("verify"+rhino.Major); if(FailVerify==rhino.Major) throw new Exception("Verification failed"); }
 }
 class Program
 {
+ static readonly RhinoInstallation Rhino8=new RhinoInstallation(8,@"C:\Rhino 8\System\Rhino.exe");
+ static readonly RhinoInstallation Rhino9=new RhinoInstallation(9,@"C:\Rhino 9\System\Rhino.exe");
  static void Check(bool pass,string text) { if(!pass) throw new Exception(text); Console.WriteLine("PASS "+text); }
- static async Task<bool> Run(FakeHost host, double waitSeconds=120)
+ static async Task<bool> Run(FakeHost host, double waitSeconds=120, RhinoInstallation[] targets=null)
  {
   var installer=new Installer(host){ClosingWait=TimeSpan.FromSeconds(waitSeconds),ClosingPoll=TimeSpan.FromMilliseconds(5)};
-  try {await installer.Install(new SetupOptions(),(p,s)=>{},CancellationToken.None);return true;}catch{return false;}
+  try {await installer.Install(new SetupOptions(targets??new[]{Rhino8}),(p,s)=>host.Progress.Add((p,s)),CancellationToken.None);return true;}catch{return false;}
  }
- static int Main(string[] args) {try{Test().GetAwaiter().GetResult();if(args.Contains("--local-check"))LocalCheck().GetAwaiter().GetResult();return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
+ [STAThread]
+ static int Main(string[] args)
+ {
+  try
+  {
+   Test().GetAwaiter().GetResult();
+   if(args.Contains("--local-check"))LocalCheck().GetAwaiter().GetResult();
+   WizardTests.Run(Check,Rhino8,Rhino9);
+   return 0;
+  }
+  catch(Exception e){Console.Error.WriteLine(e);return 1;}
+ }
  static async Task LocalCheck()
  {
-  string rhino = SystemHost.FindRhino();
-  Check(rhino!=null,"Real Rhino 8 detection");
+  var installations=RhinoInstallation.Detect();
+  Check(installations.Length>0,"Real Rhino 8 or 9 detection");
   Check(SystemHost.HasWebView(),"Real WebView2 detection");
-  using(var host=new SystemHost(rhino))
+  using(var host=new SystemHost())
   {
-   string packages=await host.Run(new[]{Path.Combine(Path.GetDirectoryName(rhino),"Yak.exe"),"list"},CancellationToken.None);
-   Check(SystemHost.HasPackage(packages,"Rhino-MCP-Platform",new Version(0,4,0)),"Real RhinoMCP package recognition");
+   foreach(var rhino in installations)
+   {
+    bool bundled=rhino.HasBundledMcp;
+    Check(File.Exists(rhino.ExePath)&&(bundled||File.Exists(rhino.Yak)),"Rhino "+rhino.Major+" executable and required tools detected");
+    Check(bundled||SystemHost.HasPackage(await host.Run(new[]{rhino.Yak,"list"},CancellationToken.None),"Rhino-MCP-Platform",new Version(0,4,0)),
+          "Rhino "+rhino.Major+" has "+(bundled?"bundled RhinoAI":"the RhinoMCP package"));
+   }
    foreach(string provider in new[]{"claude","codex"})
    {
     var command=SystemHost.AgentCommand(provider); Check(command!=null,"Existing "+provider+" detected");
     Check((await host.Run(command.Concat(new[]{"--version"}).ToArray(),CancellationToken.None)).Length>0,"Existing "+provider+" executable works");
    }
-   using(var payload=SystemHost.Resource("plugin.yak"))
-   using(var zip=new ZipArchive(payload,ZipArchiveMode.Read))
-   {
-    var plugin=zip.GetEntry("RhinoSketchingTool.rhp");Check(plugin!=null,"Single installer embeds plugin package");
-    string copy=Path.Combine(host.Work,"check.rhp");using(var output=File.Create(copy))using(var input=plugin.Open())input.CopyTo(output);
-    Check(SystemHost.ResourceText("package-info.txt").Contains(SystemHost.Hash(copy)),"Embedded payload hash matches installation verification");
-   }
   }
  }
  static async Task Test()
  {
-  var h=new FakeHost();Check(await Run(h)&&h.Calls.SequenceEqual(new[]{"webview","mcp","claude","codex","plugin","verified"}),"Fresh install prepares dependencies before committing plugin");
-  Check(await Run(h)&&h.Calls.Count(c=>c=="plugin")==1,"Repeated setup reuses installed components");
+  var h=new FakeHost();
+  Check(!await Run(h,targets:Array.Empty<RhinoInstallation>())&&h.Calls.Count==0,"Empty selection prevents all installation changes");
+  foreach(var targets in new[]{new[]{Rhino8},new[]{Rhino9},new[]{Rhino8,Rhino9}})
+  {
+   h=new FakeHost();
+   string versions=string.Join(" and ",targets.Select(r=>"Rhino "+r.Major));
+   var expected=new[]{"webview"}.Concat(targets.Select(r=>"mcp"+r.Major)).Concat(new[]{"claude","codex"})
+       .Concat(targets.SelectMany(r=>new[]{"plugin"+r.Major,"verify"+r.Major}));
+   Check(await Run(h,targets:targets)&&h.Calls.SequenceEqual(expected),
+         versions+" prepares shared dependencies once, installs and verifies only the selection");
+   var installing=h.Progress.Where(p=>p.Message.StartsWith("Installing Crayon")).Select(p=>p.Message);
+   Check(h.Progress.Last().Percent==100&&installing.SequenceEqual(targets.Select(r=>"Installing Crayon in Rhino "+r.Major)),
+         versions+" progress names only the selected versions");
+  }
+  Check(await Run(h,targets:new[]{Rhino9})&&h.Calls.Count(c=>c=="verify9")==2&&h.Calls.Count(c=>c=="verify8")==1,
+        "Repeated setup verifies the newly selected version only");
   h=new FakeHost{RhinoRunning=true};Check(!await Run(h)&&h.Calls.Count==0,"Open Rhino prevents all installation changes");
-  h=new FakeHost{FailMcp=true};Check(!await Run(h)&&!h.Calls.Contains("plugin"),"Dependency failure never reports a completed installation");
-  h.FailMcp=false;Check(await Run(h)&&h.Calls.Count(c=>c=="webview")==1,"Retry continues after completed components");
-  h=new FakeHost{OpenDuringDownload=true};Check(!await Run(h)&&!h.Calls.Contains("plugin"),"Rhino opening during download blocks plugin commit");
-  h=new FakeHost{FailVerify=true};Check(!await Run(h),"Verification failure cannot become success");
-  h=new FakeHost{RhinoRunning=true,RhinoClosing=true,ExitsAfterChecks=6};Check(await Run(h)&&h.Calls.Contains("plugin"),"Setup waits for a Rhino that is already closing");
+  h=new FakeHost{FailMcp=true};Check(!await Run(h)&&!h.Calls.Contains("plugin8"),"Dependency failure never reports a completed installation");
+  h.FailMcp=false;Check(await Run(h)&&h.Calls.Count(c=>c=="verify8")==1,"Retry completes and verifies the installation");
+  h=new FakeHost{OpenDuringDownload=true};Check(!await Run(h)&&!h.Calls.Contains("plugin8"),"Rhino opening during download blocks plugin commit");
+  h=new FakeHost{OpenDuringInstall=true};
+  Check(!await Run(h,targets:new[]{Rhino8,Rhino9})&&h.Calls.Contains("verify8")&&!h.Calls.Contains("plugin9"),
+        "Rhino opening during the first installation prevents replacing the second package");
+  h=new FakeHost{FailVerify=9};
+  Check(!await Run(h,targets:new[]{Rhino8,Rhino9})&&h.Calls.Contains("verify9")&&h.Progress.All(p=>p.Percent<100),
+        "Failure to verify the second installation cannot become success");
+  h=new FakeHost{RhinoRunning=true,RhinoClosing=true,ExitsAfterChecks=6};Check(await Run(h)&&h.Calls.Contains("plugin8"),"Setup waits for a Rhino that is already closing");
   h=new FakeHost{RhinoRunning=true,RhinoClosing=true};Check(!await Run(h,0.05)&&h.Calls.Count==0,"A Rhino that never finishes closing still blocks installation");
   var clock=System.Diagnostics.Stopwatch.StartNew();h=new FakeHost{RhinoRunning=true};Check(!await Run(h)&&clock.Elapsed.TotalSeconds<5,"An open Rhino is reported at once, without waiting");
   CodexCliTests.Run(Check);

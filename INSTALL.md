@@ -1,21 +1,18 @@
 # Install and test Crayon
 
-## Rhino 9
+## Rhino 8 and Rhino 9 on Windows
 
-Crayon for Rhino 9 has its own [build and installation instructions](rhino-9-plugin/README.md).
-With Rhino 9 and the .NET 10 SDK installed, close Rhino and run
-`./rhino-9-plugin/scripts/Install-Package.ps1` in PowerShell from the repository root.
-Open Rhino 9 and run `Crayon`. The Windows and Mac setup downloads below target Rhino 8.
+1. Save your work, close Rhino and open [CrayonSetup.exe](wizard/dist/CrayonSetup.exe).
+2. Setup shows **Install for Rhino 8** or **Install for Rhino 9** for each version it finds.
+   Both are checked when both are installed. Clear any version you want to leave alone.
+   If a version is missing, use **Find Rhino…** to select its `Rhino.exe`.
+3. Click **Install Crayon**. Setup reuses or installs WebView2, RhinoMCP, Claude Code
+   and Codex. It replaces Crayon only for the selected versions and keeps your sketches,
+   settings and chats.
+4. Click **Finish**. Open a selected Rhino version and type **`Crayon`**.
 
-## Rhino 8 on Windows
-
-1. Save your work and **close Rhino 8**.
-2. Run **`wizard/dist/CrayonSetup.exe`** and click **Install Crayon**. It reuses or installs
-   WebView2, RhinoMCP, Claude Code and Codex, then installs Crayon as a Rhino package.
-   (Unsigned: Windows may ask, choose *More info* > *Run anyway*.)
-   If a Crayon is already installed, of any version, setup replaces it: there is nothing to
-   uninstall or fix first. Your sketches, settings and chats stay as they are.
-3. Open Rhino and type **`Crayon`**. The Agent tab asks once per session: Claude Code or Codex.
+The local Windows build is unsigned. For Rhino 9 on Mac or a build from source,
+see the [Rhino 9 instructions](rhino-9-plugin/README.md).
 
 ## Rhino 8 on Mac
 
@@ -53,7 +50,7 @@ The model menu lists the models Codex offers to your signed-in account.
   Crayon uses the account's own default model and says so in the chat.
 - Light / dark in the panel header changes Crayon only (panel, agent, toolbar).
 
-## Build the Rhino 8 installers
+## Build the installers
 
 [release.version.txt](release.version.txt) sets the only Crayon release number for the
 website, both installers, their Rhino packages and the plug-ins. The website and setup
@@ -62,7 +59,7 @@ plug-in, even when keeping the same version.
 
 ```powershell
 .\scripts\Build-Release.ps1                # build and verify both downloads
-.\rhino-8-plugin\scripts\Install-Package.ps1 # optional local install with Rhino closed
+.\rhino-8-plugin\scripts\Install-Package.ps1 # optional Rhino 8 install with Rhino closed
 ```
 
 Commit both installers and their checksums with the source changes. GitHub runs

@@ -17,54 +17,43 @@ namespace CrayonSetup
 {
     internal sealed class SystemHost : ISetupHost, IDisposable
     {
-        public readonly string Rhino;
         public readonly string Work;
         public readonly string Log;
-        readonly CrayonPackage package;
-        string Yak => Path.Combine(Path.GetDirectoryName(Rhino), "Yak.exe");
-        internal static (string Version, string Hash) PackageInfo => ParsePackageInfo(ResourceText("package-info.txt"));
-        internal static (string Version, string Hash) ParsePackageInfo(string text)
+        readonly string packagesRoot, registryBase;
+        readonly (string Version, string Hash8, string Hash9) info;
+        internal static (string Version, string Hash8, string Hash9) PackageInfo => ParsePackageInfo(ResourceText("package-info.txt"));
+        internal static (string Version, string Hash8, string Hash9) ParsePackageInfo(string text)
         {
+            bool ValidHash(string hash) => System.Text.RegularExpressions.Regex.IsMatch(hash ?? "", @"\A[0-9A-F]{64}\z");
             var setup = typeof(SystemHost).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
             using (var reader = new StringReader(text))
             {
-                string version = reader.ReadLine(), hash = reader.ReadLine();
+                string version = reader.ReadLine(), hash8 = reader.ReadLine(), hash9 = reader.ReadLine();
                 if (string.IsNullOrWhiteSpace(version) || version != setup?.InformationalVersion ||
-                    !System.Text.RegularExpressions.Regex.IsMatch(hash ?? "", @"\A[0-9A-F]{64}\z"))
+                    !ValidHash(hash8) || !ValidHash(hash9) || hash8 == hash9)
                     throw new InvalidOperationException("The bundled package details do not match Crayon Setup. Download the latest installer.");
-                return (version, hash);
+                return (version, hash8, hash9);
             }
         }
-        public SystemHost(string rhino)
+        public SystemHost() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "McNeel", "Rhinoceros", "packages"), @"Software\McNeel\Rhinoceros") { }
+        internal SystemHost(string packagesRoot, string registryBase)
         {
             // Reject a stale payload before setup can install any dependencies.
-            var info = PackageInfo;
-            Rhino = rhino;
+            info = PackageInfo;
+            this.packagesRoot = packagesRoot;
+            this.registryBase = registryBase;
             Work = Path.Combine(Path.GetTempPath(), "CrayonSetup-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Work);
             string logRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Crayon", "Setup", "Logs");
             Directory.CreateDirectory(logRoot);
             Log = Path.Combine(logRoot, DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".log");
-            string packageRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "McNeel", "Rhinoceros", "packages", "8.0");
-            package = new CrayonPackage(packageRoot, CrayonPackage.Rhino8, info.Version, info.Hash, text => File.AppendAllText(Log, text + "\r\n"));
         }
-        public static string FindRhino()
+        CrayonPackage PackageFor(RhinoInstallation rhino)
         {
-            using (var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-            using (var key = baseKey.OpenSubKey(@"SOFTWARE\McNeel\Rhinoceros\8.0\Install"))
-            {
-                var path = key?.GetValue("ExePath") as string;
-                if (ValidRhino(path)) return path;
-                var folder = key?.GetValue("Path") as string;
-                if (folder != null && ValidRhino(Path.Combine(folder, "Rhino.exe"))) return Path.Combine(folder, "Rhino.exe");
-            }
-            string fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Rhino 8", "System", "Rhino.exe");
-            return ValidRhino(fallback) ? fallback : null;
-        }
-        public static bool ValidRhino(string path)
-        {
-            return !string.IsNullOrEmpty(path) && File.Exists(path) && Path.GetFileName(path).Equals("Rhino.exe", StringComparison.OrdinalIgnoreCase)
-                && FileVersionInfo.GetVersionInfo(path).FileMajorPart == 8 && File.Exists(Path.Combine(Path.GetDirectoryName(path), "Yak.exe"));
+            string folder = rhino.Major + ".0";
+            return new CrayonPackage(Path.Combine(packagesRoot, folder), registryBase + @"\" + folder,
+                info.Version, rhino.Major == 8 ? info.Hash8 : info.Hash9, text => File.AppendAllText(Log, text + "\r\n"));
         }
         public bool RhinoRunning
         {
@@ -107,13 +96,16 @@ namespace CrayonSetup
             await Run(new[] { file, "/silent", "/install" }, token);
             if (!HasWebView()) throw new InvalidOperationException("WebView2 could not be verified. Restart Windows if an update is pending, then retry setup.");
         }
-        public async Task EnsureMcp(CancellationToken token)
+        public async Task EnsureMcp(RhinoInstallation rhino, CancellationToken token)
         {
-            string installed = await Run(new[] { Yak, "list" }, token);
+            if (rhino.HasBundledMcp) return;
+            if (!File.Exists(rhino.Yak))
+                throw new InvalidOperationException($"Yak.exe is missing from Rhino {rhino.Major}. Repair Rhino and retry setup.");
+            string installed = await Run(new[] { rhino.Yak, "list" }, token);
             if (!HasPackage(installed, "Rhino-MCP-Platform", new Version(0,4,0)))
-                await Run(new[] { Yak, "install", "--source=https://yak.rhino3d.com", "Rhino-MCP-Platform" }, token);
-            if (!HasPackage(await Run(new[] { Yak, "list" }, token), "Rhino-MCP-Platform", new Version(0,4,0)))
-                throw new InvalidOperationException("RhinoMCP was not installed successfully. Check your internet connection and retry.");
+                await Run(new[] { rhino.Yak, "install", "--source=https://yak.rhino3d.com", "Rhino-MCP-Platform" }, token);
+            if (!HasPackage(await Run(new[] { rhino.Yak, "list" }, token), "Rhino-MCP-Platform", new Version(0,4,0)))
+                throw new InvalidOperationException($"RhinoMCP could not be verified for Rhino {rhino.Major}. Check your internet connection and retry.");
         }
         internal static bool HasPackage(string list, string name, Version minimum)
         {
@@ -219,16 +211,16 @@ namespace CrayonSetup
             }
         }
         // Whatever Crayon is already there is replaced; see CrayonPackage. Off the window's thread.
-        public Task InstallPlugin(CancellationToken token) => Task.Run(() =>
+        public Task InstallPlugin(RhinoInstallation rhino, CancellationToken token) => Task.Run(() =>
         {
-            try { package.Install(() => Resource("plugin.yak")); }
+            try { PackageFor(rhino).Install(() => Resource($"plugin{rhino.Major}.yak")); }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException)
             {
                 File.AppendAllText(Log, e + "\r\n");
-                throw new InvalidOperationException("Crayon could not be put in Rhino's package folder. Close Rhino and anything else using Crayon's files, then click Retry. Details: " + Log, e);
+                throw new InvalidOperationException($"Crayon could not be put in Rhino {rhino.Major}'s package folder. Close Rhino and anything else using Crayon's files, then click Retry. Details: " + Log, e);
             }
-        });
-        public void VerifyPlugin() => package.Verify();
+        }, token);
+        public void VerifyPlugin(RhinoInstallation rhino) => PackageFor(rhino).Verify();
         internal static string Hash(string path) => CrayonPackage.Hash(path);
         internal static Stream Resource(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream("CrayonSetup." + name) ?? throw new InvalidOperationException("Setup is missing " + name + ". Download it again.");
         internal static string ResourceText(string name) { using (var s = Resource(name)) using (var r = new StreamReader(s)) return r.ReadToEnd(); }

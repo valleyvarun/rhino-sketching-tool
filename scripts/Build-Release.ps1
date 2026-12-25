@@ -1,4 +1,4 @@
-# Run with Windows PowerShell and Rhino 8's Yak installed.
+# Run with Windows PowerShell, the .NET 10 SDK and Rhino 8's Yak for the Mac package.
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
