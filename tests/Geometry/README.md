@@ -1,4 +1,11 @@
-Run `powershell -ExecutionPolicy Bypass -File tests/Geometry/run.ps1` from the repository root. Pass `-RhinoCommonPath` if the Rhino 8 reference assembly is not in the default NuGet cache. The tests compile the actual screen-space shape recognizer and run without launching Rhino or accessing any document.
+Run these commands from the repository root to test the shared drawing code against Rhino 8 and Rhino 9 respectively. The first command uses the Rhino 8 reference assembly from the NuGet cache. Adjust `-RhinoCommonPath` for a custom location.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests/Geometry/run.ps1
+powershell -ExecutionPolicy Bypass -File tests/Geometry/run.ps1 -RhinoCommonPath 'C:\Program Files\Rhino 9\System\RhinoCommon.dll'
+```
+
+The tests compile the actual screen-space shape recognizer and run without launching Rhino or accessing any document.
 
 The checks cover noisy straight lines, ellipses in both drawing directions, rectangle closure/corners, and rejection of freehand waves, tiny gestures and coincident points.
 

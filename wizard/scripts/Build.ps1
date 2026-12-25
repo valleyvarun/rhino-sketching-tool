@@ -12,12 +12,12 @@ if (!(Test-Path -LiteralPath $yakPath)) {
     $yakPath = Join-Path $rhinoInstall.Path 'Yak.exe'
 }
 # Stage the latest plugin. This does not replace a developer's loaded Rhino assembly.
-& (Join-Path $repoRoot 'rhino-plugin/scripts/Build.ps1') -Stage
+& (Join-Path $repoRoot 'rhino-8-plugin/scripts/Build.ps1') -Stage
 if ($LASTEXITCODE -ne 0) { throw 'Plugin build failed.' }
 $buildRoot = Join-Path $wizardRoot ('bin/package-' + [Guid]::NewGuid().ToString('N'))
 $payloadRoot = Join-Path $wizardRoot 'bin/payload'
 New-Item -ItemType Directory -Force -Path $buildRoot,$payloadRoot | Out-Null
-Copy-Item -LiteralPath (Join-Path $repoRoot 'rhino-plugin/bin/Validation/RhinoSketchingTool.rhp') -Destination $buildRoot
+Copy-Item -LiteralPath (Join-Path $repoRoot 'rhino-8-plugin/bin/Validation/RhinoSketchingTool.rhp') -Destination $buildRoot
 Copy-Item -LiteralPath (Join-Path $wizardRoot 'Assets/crayon-mark.png') -Destination $buildRoot
 [IO.File]::WriteAllText((Join-Path $buildRoot 'crayon-source.sha256'), $sourceHash)
 @"
@@ -37,7 +37,7 @@ Copy-Item -LiteralPath $package.FullName -Destination (Join-Path $payloadRoot 'c
 $hash = (Get-FileHash -LiteralPath (Join-Path $buildRoot 'RhinoSketchingTool.rhp')).Hash
 [IO.File]::WriteAllLines((Join-Path $payloadRoot 'package-info.txt'), @($Version,$hash))
 $sdkPath = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/'
-& dotnet build (Join-Path $wizardRoot 'CrayonSetup.csproj') -c Release --no-incremental "-p:RestoreConfigFile=$(Join-Path $repoRoot 'rhino-plugin/NuGet.Config')" "-p:TargetPlatformSdkPath=$sdkPath" '-p:TargetPlatformDisplayName=Windows'
+& dotnet build (Join-Path $wizardRoot 'CrayonSetup.csproj') -c Release --no-incremental "-p:RestoreConfigFile=$(Join-Path $repoRoot 'rhino-8-plugin/NuGet.Config')" "-p:TargetPlatformSdkPath=$sdkPath" '-p:TargetPlatformDisplayName=Windows'
 if ($LASTEXITCODE -ne 0) { throw 'Wizard build failed.' }
 $built = Join-Path $wizardRoot 'bin/Release/net48/CrayonSetup.exe'
 if ([Diagnostics.FileVersionInfo]::GetVersionInfo($built).ProductVersion -ne $Version) { throw 'Setup does not match release.version.txt.' }

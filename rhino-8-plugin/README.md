@@ -3,6 +3,9 @@
 Crayon combines pressure-sensitive sketching, pinned comments, saved-view annotations,
 and an assistant in Rhino's dockable sidebar. Run the `Crayon` Rhino command to open it.
 
+The [Rhino 9 project](../rhino-9-plugin/README.md) compiles the same source files
+against RhinoCommon 9. Use that project to build or install Crayon for Rhino 9.
+
 ## Build and load
 
 Requires Rhino 8 for Windows, a .NET SDK, and .NET Framework 4.8 reference assemblies.

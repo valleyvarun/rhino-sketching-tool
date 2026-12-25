@@ -43,7 +43,7 @@ $YakPath = (Resolve-Path -LiteralPath $YakPath).Path
 
 # Build the plug-in and the Mac distribution of its Rhino package.
 $project = Join-Path $macRoot 'plugin/RhinoSketchingTool.Mac.csproj'
-$config = Join-Path $repoRoot 'rhino-plugin/NuGet.Config'
+$config = Join-Path $repoRoot 'rhino-8-plugin/NuGet.Config'
 Invoke-Checked dotnet @('build', $project, '-c', 'Release', '-nologo', '--no-incremental', "-p:RestoreConfigFile=$config")
 $plugin = Join-Path $macRoot 'plugin/bin/Release/RhinoSketchingTool.rhp'
 if ([Diagnostics.FileVersionInfo]::GetVersionInfo($plugin).ProductVersion -ne $Version) { throw 'Plug-in version differs from the requested package version.' }
@@ -85,7 +85,7 @@ try {
 # Scripts in a component travel together. Apple Installer invokes postinstall.
 Copy-Item -LiteralPath $yak.FullName -Destination $scripts
 $engine = [IO.File]::ReadAllText((Join-Path $macRoot 'installer/engine.sh'))
-$codexSource = [IO.File]::ReadAllText((Join-Path $repoRoot 'rhino-plugin/Agent/Providers/CodexCli.cs'))
+$codexSource = [IO.File]::ReadAllText((Join-Path $repoRoot 'rhino-8-plugin/Agent/Providers/CodexCli.cs'))
 if ($codexSource -notmatch 'public const string MinimumVersion = "(\d+\.\d+\.\d+)";') {
     throw 'Could not read the shared Codex CLI minimum version.'
 }

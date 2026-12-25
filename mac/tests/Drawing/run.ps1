@@ -1,7 +1,7 @@
 # Draws the interface that sits over the viewport (toolbar, option row, colour picker,
 # tooltip, tick, icons) twice with the plug-in's own painting code, and compares the two:
 #   Wpf  the plug-in as it is on Windows, painting with WPF
-#   Eto  the plug-in as it is compiled for a Mac, painting with Eto (rhino-plugin/Mac/MacDrawing.cs)
+#   Eto  the plug-in as it is compiled for a Mac, painting with Eto (rhino-8-plugin/Mac/MacDrawing.cs)
 # Both run here on Windows and outside Rhino, so the Mac's painting can be checked without
 # a Mac. Rhino is not started; RhinoCommon and Eto are loaded from the installed Rhino 8.
 #
@@ -18,7 +18,7 @@ $root = $PSScriptRoot
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $root '../../..'))
 if (!(Test-Path -LiteralPath (Join-Path $RhinoSystem 'netcore/RhinoCommon.dll'))) { throw "Rhino 8 was not found at $RhinoSystem. Pass -RhinoSystem with its System folder." }
 foreach ($kind in 'Wpf', 'Eto') {
-    & dotnet build (Join-Path $root "$kind/Drawing$kind.csproj") -c Release -nologo -v:q "-p:RhinoSystem=$RhinoSystem" "-p:RestoreConfigFile=$(Join-Path $repoRoot 'rhino-plugin/NuGet.Config')"
+    & dotnet build (Join-Path $root "$kind/Drawing$kind.csproj") -c Release -nologo -v:q "-p:RhinoSystem=$RhinoSystem" "-p:RestoreConfigFile=$(Join-Path $repoRoot 'rhino-8-plugin/NuGet.Config')"
     if ($LASTEXITCODE -ne 0) { throw "The $kind drawing test did not build." }
 }
 $env:RHINO_SYSTEM = $RhinoSystem

@@ -1,5 +1,5 @@
 // Dependency-free smoke tests against the actual embedded pages in headless Chrome.
-// node rhino-plugin/scripts/verify-ui.mjs
+// node rhino-8-plugin/scripts/verify-ui.mjs
 import { spawn } from 'node:child_process';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';

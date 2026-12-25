@@ -1,6 +1,13 @@
 # Install and test Crayon
 
-## Install
+## Rhino 9
+
+Crayon for Rhino 9 has its own [build and installation instructions](rhino-9-plugin/README.md).
+With Rhino 9 and the .NET 10 SDK installed, close Rhino and run
+`./rhino-9-plugin/scripts/Install-Package.ps1` in PowerShell from the repository root.
+Open Rhino 9 and run `Crayon`. The Windows and Mac setup downloads below target Rhino 8.
+
+## Rhino 8 on Windows
 
 1. Save your work and **close Rhino 8**.
 2. Run **`wizard/dist/CrayonSetup.exe`** and click **Install Crayon**. It reuses or installs
@@ -10,7 +17,7 @@
    uninstall or fix first. Your sketches, settings and chats stay as they are.
 3. Open Rhino and type **`Crayon`**. The Agent tab asks once per session: Claude Code or Codex.
 
-## Install on a Mac
+## Rhino 8 on Mac
 
 Use Rhino 8.17 or later on an Intel or Apple silicon Mac. The optional RhinoMCP
 model connection needs Apple silicon and .NET 8. Use Rhino 8.20 or later for its bundled runtime.
@@ -46,7 +53,7 @@ The model menu lists the models Codex offers to your signed-in account.
   Crayon uses the account's own default model and says so in the chat.
 - Light / dark in the panel header changes Crayon only (panel, agent, toolbar).
 
-## Build
+## Build the Rhino 8 installers
 
 [release.version.txt](release.version.txt) sets the only Crayon release number for the
 website, both installers, their Rhino packages and the plug-ins. The website and setup
@@ -55,7 +62,7 @@ plug-in, even when keeping the same version.
 
 ```powershell
 .\scripts\Build-Release.ps1                # build and verify both downloads
-.\rhino-plugin\scripts\Install-Package.ps1 # optional local install with Rhino closed
+.\rhino-8-plugin\scripts\Install-Package.ps1 # optional local install with Rhino closed
 ```
 
 Commit both installers and their checksums with the source changes. GitHub runs
@@ -69,4 +76,4 @@ They check the copy Rhino loaded against the staged build. Run the other native 
 **before installing**. They load the plug-in from the build folder, which can cause Rhino
 to remove an installed package or refuse to load the build. Running setup or
 `Install-Package.ps1` again restores the package. Other checks include
-`node rhino-plugin/scripts/verify-ui.mjs` and `tests/chat-protocol`.
+`node rhino-8-plugin/scripts/verify-ui.mjs` and `tests/chat-protocol`.

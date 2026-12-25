@@ -1,4 +1,4 @@
-# Run in a NEW Rhino 8 process with /scheme=CrayonValidation /notemplate.
+# Run in a NEW Rhino process with /scheme=CrayonValidation /notemplate.
 # Use the command for comment_files_in_rhino.py in README.md with this filename.
 # Exercises Crayon against real document objects, instances and viewport rays.
 import os
@@ -11,6 +11,7 @@ from Rhino.Geometry import (BoundingBox, Box, Extrusion, GeometryBase, InstanceR
                             Interval, Mesh, Plane, Point3d, Rectangle3d, Sphere, SubD, Transform, Vector3d)
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+plugin_bin = os.path.join(root, "rhino-{0}-plugin".format(Rhino.RhinoApp.Version.Major), "bin")
 output = os.path.join(root, "tests", "Native", "bin")
 if not os.path.isdir(output):
     os.makedirs(output)
@@ -297,7 +298,7 @@ try:
     require(candidate is not None and candidate.Objects.Count == 0 and candidate.NamedViews.Count == 0,
             "New isolated blank document")
     doc = candidate
-    staged = os.path.join(root, "rhino-plugin", "bin", "Validation", "RhinoSketchingTool.rhp")
+    staged = os.path.join(plugin_bin, "Validation", "RhinoSketchingTool.rhp")
     plugin = Rhino.PlugIns.PlugIn.Find(System.Guid("299a696b-aeb1-4c25-bd67-f6c04f5bed05"))
     assembly = plugin.GetType().Assembly if plugin is not None else Assembly.LoadFile(staged)
     write("Crayon assembly " + assembly.Location)

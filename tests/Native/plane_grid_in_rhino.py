@@ -1,6 +1,6 @@
 # Run only in a NEW Rhino process with /scheme=CrayonValidation /notemplate (see README.md).
 #
-# The grid that marks a picked drawing plane (rhino-plugin/Drawing/PlaneGrid.cs): that it
+# The grid that marks a picked drawing plane (rhino-8-plugin/Drawing/PlaneGrid.cs): that it
 # is there with every tool and method while Crayon is on, a hidden object except with the
 # Select tool, that with Select a click on it is left to Rhino, that the drawing plane
 # follows it when it is moved the way the gumball moves things, that Undo takes such a
@@ -19,6 +19,7 @@ from System.Reflection import Assembly, BindingFlags
 from Rhino.Geometry import Box, Interval, Plane, Point3d, PolylineCurve, Transform, Vector3d
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+plugin_bin = os.path.join(root, "rhino-{0}-plugin".format(Rhino.RhinoApp.Version.Major), "bin")
 output = os.path.join(root, "tests", "Native", "bin")
 if not os.path.isdir(output):
     os.makedirs(output)
@@ -477,7 +478,7 @@ doc = None
 ready = False
 try:
     write("Rhino process " + str(System.Diagnostics.Process.GetCurrentProcess().Id))
-    staged = os.path.join(root, "rhino-plugin", "bin", "Validation", "RhinoSketchingTool.rhp")
+    staged = os.path.join(plugin_bin, "Validation", "RhinoSketchingTool.rhp")
     assembly = Assembly.LoadFile(staged)
     check(os.path.normcase(assembly.Location) == os.path.normcase(staged), "Testing the staged Crayon assembly")
     controller_type = assembly.GetType("RhinoSketchingTool.SketchController", True)

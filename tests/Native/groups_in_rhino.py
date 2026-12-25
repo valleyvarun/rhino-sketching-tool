@@ -11,6 +11,7 @@ from System.Reflection import Assembly, BindingFlags
 from Rhino.Geometry import Point3d, Vector3d, LineCurve
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+plugin_bin = os.path.join(root, "rhino-{0}-plugin".format(Rhino.RhinoApp.Version.Major), "bin")
 output = os.path.join(root, "tests", "Native", "bin")
 System.IO.Directory.CreateDirectory(output)
 log = open(os.path.join(output, "groups-rhino.log"), "w")
@@ -27,7 +28,7 @@ try:
     assert "/scheme=crayonvalidation" in System.Environment.CommandLine.lower()
     doc = Rhino.RhinoDoc.ActiveDoc
     assert doc is not None and doc.Objects.Count == 0
-    assembly = Assembly.LoadFile(os.path.join(root, "rhino-plugin", "bin", "Validation", "RhinoSketchingTool.rhp"))
+    assembly = Assembly.LoadFile(os.path.join(plugin_bin, "Validation", "RhinoSketchingTool.rhp"))
     flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance
     def typ(name): return assembly.GetType("RhinoSketchingTool." + name, True)
     def call(name, method, *args):

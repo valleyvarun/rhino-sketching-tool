@@ -8,6 +8,7 @@ from Rhino.Geometry import Box, Interval, Plane, Point3d, Vector3d, PolylineCurv
 from Rhino.DocObjects import ObjectAttributes, ObjectColorSource, ObjectMode, ViewportInfo
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+plugin_bin = os.path.join(root, "rhino-{0}-plugin".format(Rhino.RhinoApp.Version.Major), "bin")
 output = os.path.join(root, "tests", "Native", "bin")
 log = open(os.path.join(output, "rhino-script.log"), "w")
 checks = 0
@@ -26,7 +27,7 @@ def check(passed, description):
 doc = None
 try:
     write("Rhino process " + str(System.Diagnostics.Process.GetCurrentProcess().Id))
-    staged = os.path.join(root, "rhino-plugin", "bin", "Validation", "RhinoSketchingTool.rhp")
+    staged = os.path.join(plugin_bin, "Validation", "RhinoSketchingTool.rhp")
     assembly = Assembly.LoadFile(staged)
     check(os.path.normcase(assembly.Location) == os.path.normcase(staged), "Testing the staged Crayon assembly")
     controller_type = assembly.GetType("RhinoSketchingTool.SketchController", True)
@@ -78,7 +79,7 @@ try:
     check(doc.NamedViews.Rename(doc.NamedViews.FindByName(first), "Renamed QA view"), "Native view renames")
     check(key() == first_key, "A renamed view retains its GUID")
     toolbar = controller_type.GetProperty("Toolbar", flags).GetValue(controller, None)
-    render_folder = os.path.join(root, "rhino-plugin", "bin", "UiValidation")
+    render_folder = os.path.join(plugin_bin, "UiValidation")
     original_size = viewport.Size
     viewport.Size = System.Drawing.Size(1200, 700)
     toolbar.GetType().GetMethod("SaveDrawingPictures", flags).Invoke(toolbar, System.Array[System.Object]([render_folder]))

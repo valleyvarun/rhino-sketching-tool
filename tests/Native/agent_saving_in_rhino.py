@@ -1,4 +1,4 @@
-# Run only in a NEW Rhino 8 /scheme=CrayonValidation /notemplate process.
+# Run only in a NEW Rhino /scheme=CrayonValidation /notemplate process.
 # The real Crayon client talks to an offline stdio stub. No account, AI turn,
 # model file from the user, or changes to the user's CLI settings are needed.
 import clr
@@ -12,6 +12,7 @@ import System
 from System.Reflection import Assembly, BindingFlags
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+plugin_bin = os.path.join(root, "rhino-{0}-plugin".format(Rhino.RhinoApp.Version.Major), "bin")
 output = os.path.join(root, "tests", "Native", "bin")
 if not os.path.isdir(output):
     os.makedirs(output)
@@ -199,7 +200,7 @@ try:
     if not Rhino.PlugIns.PlugIn.Find(plugin_id):
         Rhino.PlugIns.PlugIn.LoadPlugIn(plugin_id, True, False)
     plugin = Rhino.PlugIns.PlugIn.Find(plugin_id)
-    staged = os.path.join(root, "rhino-plugin", "bin", "Validation", "RhinoSketchingTool.rhp")
+    staged = os.path.join(plugin_bin, "Validation", "RhinoSketchingTool.rhp")
     if plugin and os.path.isfile(staged):
         with open(plugin.GetType().Assembly.Location, "rb") as loaded, open(staged, "rb") as built:
             if loaded.read() != built.read():

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Crayon for Rhino 8 for Mac: bin/Release/RhinoSketchingTool.rhp, from the very same
-       sources as the Windows plug-in in ../../rhino-plugin, compiled with MAC defined.
+       sources as the Windows plug-in in ../../rhino-8-plugin, compiled with MAC defined.
          dotnet build -c Release        (or ../scripts/Build.ps1, which also makes the download)
        So far it has only been built on Windows; the project itself asks for nothing of
        the building computer but a .NET SDK.
@@ -41,11 +41,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../../rhino-plugin/**/*.cs" Exclude="../../rhino-plugin/bin/**;../../rhino-plugin/obj/**" LinkBase="Plugin" />
+    <Compile Include="../../rhino-8-plugin/**/*.cs" Exclude="../../rhino-8-plugin/bin/**;../../rhino-8-plugin/obj/**" LinkBase="Plugin" />
     <!-- The same pages and logo, under the same names, as the Windows plug-in carries. -->
-    <EmbeddedResource Include="../../rhino-plugin/UI/Web/agent.html" LogicalName="RhinoSketchingTool.agent.html" Link="Web/agent.html" />
-    <EmbeddedResource Include="../../rhino-plugin/UI/Web/sidebar.html" LogicalName="RhinoSketchingTool.sidebar.html" Link="Web/sidebar.html" />
-    <EmbeddedResource Include="../../rhino-plugin/Assets/Brand/crayon-mark.svg" LogicalName="RhinoSketchingTool.crayon-mark.svg" Link="Brand/crayon-mark.svg" />
+    <EmbeddedResource Include="../../rhino-8-plugin/UI/Web/agent.html" LogicalName="RhinoSketchingTool.agent.html" Link="Web/agent.html" />
+    <EmbeddedResource Include="../../rhino-8-plugin/UI/Web/sidebar.html" LogicalName="RhinoSketchingTool.sidebar.html" Link="Web/sidebar.html" />
+    <EmbeddedResource Include="../../rhino-8-plugin/Assets/Brand/crayon-mark.svg" LogicalName="RhinoSketchingTool.crayon-mark.svg" Link="Brand/crayon-mark.svg" />
   </ItemGroup>
 
 </Project>

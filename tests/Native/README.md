@@ -1,4 +1,6 @@
-`run_in_rhino.py` is an integration test for the rebuilt `rhino-plugin/bin/Validation/RhinoSketchingTool.rhp`. It runs only in a new Rhino process using the `CrayonValidation` settings scheme and refuses to modify a nonempty initial document.
+The native tests select `rhino-8-plugin` or `rhino-9-plugin` from the running Rhino version. Stage the matching `bin/Validation/RhinoSketchingTool.rhp` before testing. The examples use Rhino 8. For Rhino 9, run `.\rhino-9-plugin\scripts\Build.ps1 -Stage` and use `C:\Program Files\Rhino 9\System\Rhino.exe` in the launch commands. Both versions write logs to the same folder, so run them separately.
+
+Run `run_in_rhino.py` only in a new Rhino process using the `CrayonValidation` settings scheme and an empty document.
 
 Launch the installed Rhino executable with these arguments in a hidden window:
 
@@ -8,7 +10,7 @@ Start-Process 'C:\Program Files\Rhino 8\System\Rhino.exe' -WindowStyle Hidden -A
 
 Adjust the repository path if needed. The final `Exit` closes only this newly launched process. The script writes its assertions and any exception to `tests/Native/bin/rhino-script.log`; its scratch 3dm stays in that same ignored output folder. Create `tests/Native/bin` before the first run.
 
-Checks cover native view capture/restore, duplicate names and identical-camera views, rename/deletion, and pointer-driven sketches on a camera plane. Shaded viewport captures check that Over view sketches appear over a solid in their source view and follow ordinary depth in another view. The tests also verify fixed world coordinates after a camera move and 3dm reopen, erasing from the moved camera, and brush metadata after a partial erase. The toolbar's actual WPF renderers also export QA images into `rhino-plugin/bin/UiValidation`.
+Checks cover native view capture/restore, duplicate names and identical-camera views, rename/deletion, and pointer-driven sketches on a camera plane. Shaded viewport captures check that Over view sketches appear over a solid in their source view and follow ordinary depth in another view. The tests also verify fixed world coordinates after a camera move and 3dm reopen, erasing from the moved camera, and brush metadata after a partial erase. The toolbar's actual WPF renderers also export QA images into the selected plug-in's `bin/UiValidation` folder.
 
 The integration test covers actual drawing/erasing, save/reopen, exact toolbar/picker rendering, and dock/popup bounds for Top, Left and Right at 1200x700, 280x180 and 200x140 viewport sizes. Inspect the exported toolbar and picker images after changing their renderers.
 
@@ -16,7 +18,7 @@ The integration test covers actual drawing/erasing, save/reopen, exact toolbar/p
 
 `blocks_in_rhino.py` checks the plug-in loaded by Rhino against the staged build and
 refuses to modify a nonempty document. With Rhino closed, run
-`rhino-plugin\scripts\Install-Package.ps1` first to sync the local package.
+`scripts\Install-Package.ps1` from the matching plug-in folder to sync the local package.
 
 ```powershell
 Start-Process 'C:\Program Files\Rhino 8\System\Rhino.exe' -WindowStyle Hidden -ArgumentList '/scheme=CrayonValidation /nosplash /notemplate /runscript="_-RunPythonScript C:\rhino-sketching-tool\tests\Native\blocks_in_rhino.py _Enter _-Exit _Enter"'
@@ -34,7 +36,7 @@ The script exercises the comment placement and storage code without opening the 
 ## Saving while the agent is running
 
 Use the same dedicated Windows validation launch as above with
-`agent_saving_in_rhino.py`. It requires Rhino 8, McNeel's Rhino MCP Platform
+`agent_saving_in_rhino.py`. It requires McNeel's Rhino MCP Platform
 and Node.js. It creates one disposable model under `tests/Native/bin` and
 uses local stand-ins for the two CLI services. No account or AI request is needed.
 The test checks that an unsaved document uses Crayon's scratch folder and a
@@ -69,8 +71,7 @@ its sublayers. Results go to `bin/groups-delete.log`.
 Both were rewritten on 2026-11-18 for groups as layers and have not been run since.
 
 `plane_grid_in_rhino.py` covers the grid that marks a picked drawing plane
-(`rhino-plugin/Drawing/PlaneGrid.cs`). It loads the staged build, so run
-`rhino-plugin\scripts\Build.ps1 -Stage` first. It is launched in the same isolated scheme, but
+(`rhino-8-plugin/Drawing/PlaneGrid.cs`). It loads the staged build. Launch it in the same isolated scheme, but
 without the `_Enter _-Exit _Enter` at the end of the line: the grid is only touched while
 no command is running, so the script starts a timer, ends, and the timer makes the checks
 and then closes that Rhino itself.
@@ -102,7 +103,7 @@ Start-Process 'C:\Program Files\Rhino 8\System\Rhino.exe' -WindowStyle Hidden -A
 
 It checks the ticks (off to begin with, kept by the view's id through a rename, dropped
 with a deleted view, in the saved `.3dm`), the camera a prompt's context gives, and the
-picture made by `rhino-plugin/Drawing/ViewPictures.cs`: that it shows the model as the
+picture made by `rhino-8-plugin/Drawing/ViewPictures.cs`: that it shows the model as the
 saved view sees it (compared with a capture taken with the viewport really in that view)
 and not as the viewport's own camera does, that the viewport's camera, projection and
 construction plane are exactly where they were afterwards, that a viewport in a saved view
@@ -114,7 +115,7 @@ failed check does not stop the ones after it. Results go to `bin/saved-views.log
 the pictures beside it. Written on 2026-12-04 and not yet run.
 
 `comment_files_in_rhino.py` covers the files a comment carries
-(`rhino-plugin/Drawing/CommentFiles.cs`). If Rhino has loaded Crayon, the test checks
+(`rhino-8-plugin/Drawing/CommentFiles.cs`). If Rhino has loaded Crayon, the test checks
 that the loaded plug-in matches the staged build byte for byte and exercises that
 copy. Otherwise it loads the staged build. The log records the path tested.
 
@@ -158,5 +159,6 @@ The same native script then stops/restarts RhinoMCP and runs `ChatProtocol.exe
 --live-mcp` with the fixture. **This stage sends one real Codex model prompt** and
 tests the production `CodexSession` approval path. The harness allows only the exact
 ten-box test macro, denies any other approval, and checks that ten real Rhino objects
-exist in its originally blank document. No user document is touched. Build the chat
-protocol test project first. Detailed results go to `bin/mcp-model.log`.
+exist in its originally blank document. No user document is touched. Build the
+[chat protocol test project](../chat-protocol/README.md) first, adding
+`-p:RhinoMajor=9` for Rhino 9. Detailed results go to `bin/mcp-model.log`.

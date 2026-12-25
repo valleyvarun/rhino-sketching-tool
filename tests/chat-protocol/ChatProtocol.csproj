@@ -7,20 +7,24 @@
     <DefineConstants Condition="'$(MacTransport)' == 'true'">$(DefineConstants);MAC</DefineConstants>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(RhinoMajor)' == '9'">
+    <TargetFramework Condition="'$(MacTransport)' != 'true'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(MacTransport)' == 'true'">net10.0</TargetFramework>
+  </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../rhino-plugin/Agent/EffortLevels.cs" Link="EffortLevels.cs" />
-    <Compile Include="../../rhino-plugin/Agent/McpConfiguration.cs" Link="McpConfiguration.cs" />
-    <Compile Include="../../rhino-plugin/Agent/ChatSession.cs" Link="ChatSession.cs" />
-    <Compile Include="../../rhino-plugin/Agent/Providers/CodexSession.cs" Link="CodexSession.cs" />
-    <Compile Include="../../rhino-plugin/Agent/IChatSession.cs" Link="IChatSession.cs" />
-    <Compile Include="../../rhino-plugin/Agent/ChatAttachment.cs" Link="ChatAttachment.cs" />
-    <Compile Include="../../rhino-plugin/Agent/ChatHistory.cs" Link="ChatHistory.cs" />
-    <Compile Include="../../rhino-plugin/Agent/Providers/ClaudeCli.cs" Link="ClaudeCli.cs" />
-    <Compile Include="../../rhino-plugin/Agent/Providers/CodexCli.cs" Link="CodexCli.cs" />
-    <Compile Include="../../rhino-plugin/Mac/MacProcess.cs" Link="MacProcess.cs" />
-    <Compile Include="../../rhino-plugin/Infrastructure/Json.cs" Link="Json.cs" />
-    <Compile Include="../../rhino-plugin/Infrastructure/ChildProcess.cs" Link="ChildProcess.cs" />
-    <Compile Include="../../rhino-plugin/Infrastructure/AgentProcess.cs" Link="AgentProcess.cs" />
-    <Compile Include="../../rhino-plugin/Infrastructure/ModelHandleProtection.cs" Link="ModelHandleProtection.cs" />
+    <Compile Include="../../rhino-8-plugin/Agent/EffortLevels.cs" Link="EffortLevels.cs" />
+    <Compile Include="../../rhino-8-plugin/Agent/McpConfiguration.cs" Link="McpConfiguration.cs" />
+    <Compile Include="../../rhino-8-plugin/Agent/ChatSession.cs" Link="ChatSession.cs" />
+    <Compile Include="../../rhino-8-plugin/Agent/Providers/CodexSession.cs" Link="CodexSession.cs" />
+    <Compile Include="../../rhino-8-plugin/Agent/IChatSession.cs" Link="IChatSession.cs" />
+    <Compile Include="../../rhino-8-plugin/Agent/ChatAttachment.cs" Link="ChatAttachment.cs" />
+    <Compile Include="../../rhino-8-plugin/Agent/ChatHistory.cs" Link="ChatHistory.cs" />
+    <Compile Include="../../rhino-8-plugin/Agent/Providers/ClaudeCli.cs" Link="ClaudeCli.cs" />
+    <Compile Include="../../rhino-8-plugin/Agent/Providers/CodexCli.cs" Link="CodexCli.cs" />
+    <Compile Include="../../rhino-8-plugin/Mac/MacProcess.cs" Link="MacProcess.cs" />
+    <Compile Include="../../rhino-8-plugin/Infrastructure/Json.cs" Link="Json.cs" />
+    <Compile Include="../../rhino-8-plugin/Infrastructure/ChildProcess.cs" Link="ChildProcess.cs" />
+    <Compile Include="../../rhino-8-plugin/Infrastructure/AgentProcess.cs" Link="AgentProcess.cs" />
+    <Compile Include="../../rhino-8-plugin/Infrastructure/ModelHandleProtection.cs" Link="ModelHandleProtection.cs" />
   </ItemGroup>
 </Project>

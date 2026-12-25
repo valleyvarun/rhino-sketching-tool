@@ -2,7 +2,7 @@
 #
 # The saved views of the Layers tab's Views section, and what a ticked one sends to the
 # agent: its tick (AnnotationGroups), its camera in the prompt's context (DrawingContext)
-# and the picture of the model seen from it (rhino-plugin/Drawing/ViewPictures.cs), which
+# and the picture of the model seen from it (rhino-8-plugin/Drawing/ViewPictures.cs), which
 # must show the saved view and leave the viewport exactly where the user had it.
 #
 # Makes no model requests. A failed check does not stop the ones after it. Results go to
@@ -17,6 +17,7 @@ from System.Reflection import Assembly, BindingFlags
 from Rhino.Geometry import Box, Interval, Plane, Point3d
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+plugin_bin = os.path.join(root, "rhino-{0}-plugin".format(Rhino.RhinoApp.Version.Major), "bin")
 output = os.path.join(root, "tests", "Native", "bin")
 if not os.path.isdir(output):
     os.makedirs(output)
@@ -49,7 +50,7 @@ controller_type = None
 doc = None
 try:
     write("Rhino process " + str(System.Diagnostics.Process.GetCurrentProcess().Id))
-    staged = os.path.join(root, "rhino-plugin", "bin", "Validation", "RhinoSketchingTool.rhp")
+    staged = os.path.join(plugin_bin, "Validation", "RhinoSketchingTool.rhp")
     assembly = Assembly.LoadFile(staged)
     check(os.path.normcase(assembly.Location) == os.path.normcase(staged), "Testing the staged Crayon assembly")
 

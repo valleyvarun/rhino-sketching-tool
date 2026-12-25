@@ -17,7 +17,7 @@ Setup installs and verifies the Crayon plug-in for the current user. It activate
 
 ## Build
 
-The project in `mac/plugin` compiles the shared `rhino-plugin` sources for .NET 7, which Rhino 8 can load with its .NET 7 or .NET 8 runtime. Rhino supplies RhinoCommon, Eto and its Mac implementation of System.Drawing at runtime. See [McNeel's runtime guide](https://developer.rhino3d.com/guides/rhinocommon/moving-to-dotnet-core/).
+The project in `mac/plugin` compiles the shared `rhino-8-plugin` sources for .NET 7, which Rhino 8 can load with its .NET 7 or .NET 8 runtime. Rhino supplies RhinoCommon, Eto and its Mac implementation of System.Drawing at runtime. See [McNeel's runtime guide](https://developer.rhino3d.com/guides/rhinocommon/moving-to-dotnet-core/).
 
 From the repository root, build the assembly with a .NET SDK. Packaging also requires Rhino 8's Yak executable and PowerShell (PowerShell 7 on a Mac).
 

@@ -10,10 +10,10 @@
     <Reference Include="PresentationCore"/><Reference Include="PresentationFramework"/><Reference Include="WindowsBase"/>
     <Reference Include="System.Xaml"/><Reference Include="System.Net.Http"/><Reference Include="System.Web.Extensions"/><Reference Include="System.IO.Compression"/>
     <Compile Include="Setup/*.cs"/>
-    <Compile Include="../rhino-plugin/Agent/Providers/ClaudeCli.cs" Link="Shared/ClaudeCli.cs"/>
-    <Compile Include="../rhino-plugin/Agent/Providers/CodexCli.cs" Link="Shared/CodexCli.cs"/>
-    <Compile Include="../rhino-plugin/Infrastructure/ChildProcess.cs" Link="Shared/ChildProcess.cs"/>
-    <Compile Include="../rhino-plugin/Infrastructure/AgentProcess.cs" Link="Shared/AgentProcess.cs"/>
+    <Compile Include="../rhino-8-plugin/Agent/Providers/ClaudeCli.cs" Link="Shared/ClaudeCli.cs"/>
+    <Compile Include="../rhino-8-plugin/Agent/Providers/CodexCli.cs" Link="Shared/CodexCli.cs"/>
+    <Compile Include="../rhino-8-plugin/Infrastructure/ChildProcess.cs" Link="Shared/ChildProcess.cs"/>
+    <Compile Include="../rhino-8-plugin/Infrastructure/AgentProcess.cs" Link="Shared/AgentProcess.cs"/>
     <EmbeddedResource Include="Setup/Window.xaml" LogicalName="CrayonSetup.Window.xaml"/>
     <EmbeddedResource Include="Assets/crayon-mark.png" LogicalName="CrayonSetup.logo.png"/>
     <EmbeddedResource Include="bin/payload/crayon.yak" LogicalName="CrayonSetup.plugin.yak"/>

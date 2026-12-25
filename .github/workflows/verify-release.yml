@@ -16,9 +16,15 @@ jobs:
           sparse-checkout: |
             wizard
             mac
-            rhino-plugin
+            rhino-8-plugin
+            rhino-9-plugin
             scripts
             tests
       - name: Check both installers against the release and current source files
         shell: powershell
         run: ./tests/verify-release.ps1
+      - name: Build Crayon for Rhino 9 on Windows and Mac
+        shell: powershell
+        run: |
+          ./rhino-9-plugin/scripts/Build.ps1 -Platform win
+          ./rhino-9-plugin/scripts/Build.ps1 -Platform mac

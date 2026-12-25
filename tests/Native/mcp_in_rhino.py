@@ -9,6 +9,7 @@ import Rhino
 from System.Reflection import Assembly, BindingFlags
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+plugin_bin = os.path.join(root, "rhino-{0}-plugin".format(Rhino.RhinoApp.Version.Major), "bin")
 output = os.path.join(root, "tests", "Native", "bin")
 log = open(os.path.join(output, "mcp-rhino.log"), "w")
 child = None
@@ -16,7 +17,7 @@ try:
     assert "/scheme=crayonvalidation" in System.Environment.CommandLine.lower()
     doc = Rhino.RhinoDoc.ActiveDoc
     assert doc is not None and doc.Objects.Count == 0
-    assembly = Assembly.LoadFile(os.path.join(root, "rhino-plugin", "bin", "Validation", "RhinoSketchingTool.rhp"))
+    assembly = Assembly.LoadFile(os.path.join(plugin_bin, "Validation", "RhinoSketchingTool.rhp"))
     flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
     def invoke(type_name, method, *args):
         return assembly.GetType("RhinoSketchingTool." + type_name, True).GetMethod(method, flags).Invoke(None, System.Array[System.Object](list(args)))
@@ -59,7 +60,8 @@ try:
         json.dump(config, f)
     log.write("PASS automatic restart after RhinoMCP stops\n")
     log.flush()
-    info = System.Diagnostics.ProcessStartInfo(os.path.join(root, "tests", "chat-protocol", "bin", "Release", "net48", "ChatProtocol.exe"))
+    framework = "net10.0-windows" if Rhino.RhinoApp.Version.Major == 9 else "net48"
+    info = System.Diagnostics.ProcessStartInfo(os.path.join(root, "tests", "chat-protocol", "bin", "Release", framework, "ChatProtocol.exe"))
     info.Arguments = '--live-mcp "' + os.path.join(output, "mcp-fixture.json") + '"'
     info.UseShellExecute = False
     info.CreateNoWindow = True

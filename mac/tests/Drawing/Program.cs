@@ -2,7 +2,7 @@
 // with the plug-in's own painting code and saves the pictures, or compares two folders of
 // them. Built twice from this one file (see run.ps1): once as the plug-in is on Windows,
 // painting with WPF, and once as it is on a Mac (MAC defined), painting with Eto through
-// rhino-plugin/Mac/MacDrawing.cs. Both run on Windows and outside Rhino, so the Mac's
+// rhino-8-plugin/Mac/MacDrawing.cs. Both run on Windows and outside Rhino, so the Mac's
 // painting can be looked at, and held against the Windows one, without a Mac.
 //
 // The painting code is private to the plug-in: it is reached by reflection, and nothing

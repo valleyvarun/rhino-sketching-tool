@@ -12,6 +12,7 @@ from Rhino.Geometry import Point3d, PolylineCurve
 from Rhino.DocObjects import ObjectAttributes, Layer
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+plugin_bin = os.path.join(root, "rhino-{0}-plugin".format(Rhino.RhinoApp.Version.Major), "bin")
 output = os.path.join(root, "tests", "Native", "bin")
 if not os.path.isdir(output):
     os.makedirs(output)
@@ -30,7 +31,7 @@ def check(ok, description):
 
 doc = None
 try:
-    assembly = Assembly.LoadFile(os.path.join(root, "rhino-plugin", "bin", "Validation", "RhinoSketchingTool.rhp"))
+    assembly = Assembly.LoadFile(os.path.join(plugin_bin, "Validation", "RhinoSketchingTool.rhp"))
     flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance
     groups_type = assembly.GetType("RhinoSketchingTool.AnnotationGroups", True)
     context_type = assembly.GetType("RhinoSketchingTool.DrawingContext", True)

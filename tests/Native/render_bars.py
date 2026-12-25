@@ -1,5 +1,5 @@
 # Renders the viewport toolbar and every tool's option row, light and dark, with the
-# plug-in's own WPF renderers, into rhino-plugin/bin/UiValidation/bars. Also checks that
+# plug-in's own WPF renderers, into bin/UiValidation/bars. Also checks that
 # restoring a saved view keeps the drawing method.
 # Run only in a NEW Rhino process with /scheme=CrayonValidation /notemplate.
 import os
@@ -9,7 +9,8 @@ import Rhino
 from System.Reflection import Assembly, BindingFlags
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-out = os.path.join(root, "rhino-plugin", "bin", "UiValidation", "bars")
+plugin_bin = os.path.join(root, "rhino-{0}-plugin".format(Rhino.RhinoApp.Version.Major), "bin")
+out = os.path.join(plugin_bin, "UiValidation", "bars")
 if not os.path.isdir(out):
     os.makedirs(out)
 log = open(os.path.join(out, "render.log"), "w")
@@ -19,7 +20,7 @@ def write(message):
     log.flush()
 
 try:
-    assembly = Assembly.LoadFile(os.path.join(root, "rhino-plugin", "bin", "Validation", "RhinoSketchingTool.rhp"))
+    assembly = Assembly.LoadFile(os.path.join(plugin_bin, "Validation", "RhinoSketchingTool.rhp"))
     flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance
     controller_type = assembly.GetType("RhinoSketchingTool.SketchController", True)
     controller = System.Activator.CreateInstance(controller_type)

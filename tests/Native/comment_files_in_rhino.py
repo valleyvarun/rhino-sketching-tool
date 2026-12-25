@@ -1,6 +1,6 @@
 # Run only in a NEW Rhino process with /scheme=CrayonValidation /notemplate (see README.md).
 #
-# The files a comment carries (rhino-plugin/Drawing/CommentFiles.cs): how a file is made
+# The files a comment carries (rhino-8-plugin/Drawing/CommentFiles.cs): how a file is made
 # ready, how it is kept on the comment's object and read back, a picture from before
 # comments carried files, names and ids a document cannot be trusted with, and what a
 # prompt says of a comment and attaches for it (DrawingContext, Agent.CommentFiles).
@@ -19,6 +19,7 @@ from System.Reflection import Assembly, BindingFlags
 from Rhino.Geometry import Box, Interval, Plane, Point3d, Vector3d
 
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+plugin_bin = os.path.join(root, "rhino-{0}-plugin".format(Rhino.RhinoApp.Version.Major), "bin")
 output = os.path.join(root, "tests", "Native", "bin")
 if not os.path.isdir(output):
     os.makedirs(output)
@@ -51,7 +52,7 @@ controller_type = None
 doc = None
 try:
     write("Rhino process " + str(System.Diagnostics.Process.GetCurrentProcess().Id))
-    staged = os.path.join(root, "rhino-plugin", "bin", "Validation", "RhinoSketchingTool.rhp")
+    staged = os.path.join(plugin_bin, "Validation", "RhinoSketchingTool.rhp")
     # Exercise the actual installed package when Rhino already loaded Crayon. Loading
     # a second copy from bin would let this test pass even with an outdated installer.
     plugin = Rhino.PlugIns.PlugIn.Find(System.Guid("299a696b-aeb1-4c25-bd67-f6c04f5bed05"))

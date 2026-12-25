@@ -28,7 +28,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="../../../../rhino-plugin/**/*.cs" Exclude="../../../../rhino-plugin/bin/**;../../../../rhino-plugin/obj/**" LinkBase="Plugin" />
+    <Compile Include="../../../../rhino-8-plugin/**/*.cs" Exclude="../../../../rhino-8-plugin/bin/**;../../../../rhino-8-plugin/obj/**" LinkBase="Plugin" />
     <Compile Include="../Program.cs" />
   </ItemGroup>
 

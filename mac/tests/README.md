@@ -26,7 +26,7 @@ Program Files) and the .NET 8 SDK.
 
 On Windows the toolbar over the viewport, its option row and the comment labels are
 painted with WPF. A Mac has no WPF, so there the same painting code runs on
-`rhino-plugin/Mac/MacDrawing.cs`, which makes the part of WPF's drawing it uses out of
+`rhino-8-plugin/Mac/MacDrawing.cs`, which makes the part of WPF's drawing it uses out of
 Eto. This test builds the plug-in's sources both ways into two small programs, has each
 draw the interface with the plug-in's own (private) painting methods, and compares the
 pictures. Eto draws through its WPF platform here and through its Mac platform on a Mac,

@@ -9,8 +9,8 @@ function Get-CrayonVersion {
 # Include the shared plug-in sources and the setup sources for the selected platform.
 function Get-CrayonSourceHash([ValidateSet('win','mac')][string]$Platform) {
     $root = Split-Path $PSScriptRoot
-    $files = @('Directory.Build.props', 'release.version.txt', 'rhino-plugin/Assets/Brand/crayon-mark.svg')
-    $dirs = @('rhino-plugin')
+    $files = @('Directory.Build.props', 'release.version.txt', 'rhino-8-plugin/Assets/Brand/crayon-mark.svg')
+    $dirs = @('rhino-8-plugin')
     if ($Platform -eq 'win') {
         $dirs += 'wizard/Setup'
         $files += 'wizard/CrayonSetup.csproj', 'wizard/app.manifest'
@@ -25,7 +25,7 @@ function Get-CrayonSourceHash([ValidateSet('win','mac')][string]$Platform) {
         $inputs = @(Get-ChildItem -LiteralPath $base -File)
         foreach ($child in $children) { $inputs += Get-ChildItem -LiteralPath $child.FullName -Recurse -File }
         foreach ($file in $inputs) {
-            if ($dir -ne 'rhino-plugin' -or $file.Extension -in '.cs','.csproj','.html') {
+            if ($dir -ne 'rhino-8-plugin' -or $file.Extension -in '.cs','.csproj','.html') {
                 $files += $file.FullName.Substring($root.Length + 1).Replace('\','/')
             }
         }

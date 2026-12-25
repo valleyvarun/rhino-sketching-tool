@@ -37,7 +37,7 @@ a newer Crayon wins too. `Setup/Package.cs` does this, and covers:
 - an older or a newer package version, or the same version number with other contents;
 - stale version folders and the remains of an interrupted install;
 - a Crayon that Rhino has registered from another folder (a developer build loaded from
-  `rhino-plugin/bin`, a hand-installed `.rhp`): setup points that registration at the
+  `rhino-8-plugin/bin`, a hand-installed `.rhp`): setup points that registration at the
   package instead of leaving it to Rhino;
 - a Crayon that Rhino was told never to load, or that an early build registered as
   load-on-demand. Rhino keeps both on record apart from the package and would go on

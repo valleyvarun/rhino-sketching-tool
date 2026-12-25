@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RhinoPlatform Condition="'$(RhinoPlatform)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">mac</RhinoPlatform>
+    <RhinoPlatform Condition="'$(RhinoPlatform)' == ''">win</RhinoPlatform>
+    <TargetFramework Condition="'$(RhinoPlatform)' == 'win'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(RhinoPlatform)' == 'mac'">net10.0</TargetFramework>
+    <TargetExt>.rhp</TargetExt>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <Title>Crayon for Rhino</Title>
+    <Description>Sketch on objects, planes, a 3D cursor or saved Rhino views, with Claude Code and Codex assistants.</Description>
+    <SharedPlugin>../rhino-8-plugin</SharedPlugin>
+    <RestoreConfigFile>$(MSBuildProjectDirectory)/$(SharedPlugin)/NuGet.Config</RestoreConfigFile>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RhinoPlatform)' == 'win'">
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RhinoPlatform)' == 'mac'">
+    <DefineConstants>$(DefineConstants);MAC</DefineConstants>
+    <OutputPath>bin/$(Configuration)/mac/</OutputPath>
+    <!-- Rhino for Mac supplies a compatible implementation of System.Drawing. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Compile against the first Rhino 9 release. The host supplies these assemblies. -->
+    <PackageReference Include="RhinoCommon" Version="9.0.26300.9401" ExcludeAssets="runtime" />
+    <PackageReference Condition="'$(RhinoPlatform)' == 'mac'" Include="System.Drawing.Common" Version="10.0.0" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(SharedPlugin)/**/*.cs" Exclude="$(SharedPlugin)/bin/**;$(SharedPlugin)/obj/**" LinkBase="Plugin" />
+    <EmbeddedResource Include="$(SharedPlugin)/UI/Web/agent.html" LogicalName="RhinoSketchingTool.agent.html" />
+    <EmbeddedResource Include="$(SharedPlugin)/UI/Web/sidebar.html" LogicalName="RhinoSketchingTool.sidebar.html" />
+    <EmbeddedResource Include="$(SharedPlugin)/Assets/Brand/crayon-mark.svg" LogicalName="RhinoSketchingTool.crayon-mark.svg" />
+  </ItemGroup>
+</Project>

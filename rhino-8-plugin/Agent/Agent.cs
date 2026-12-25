@@ -14,8 +14,8 @@ namespace RhinoSketchingTool
     /// </summary>
     internal static class Agent
     {
-        const string SystemPrompt =
-            "You are running inside Crayon, a sketching plug-in for Rhino 8. The user chats with you from a narrow panel " +
+        static readonly string SystemPrompt =
+            $"You are running inside Crayon, a sketching plug-in for Rhino {RhinoApp.Version.Major}. The user chats with you from a narrow panel " +
             "beside Rhino's 3D viewport, so keep replies short. Simple Markdown is shown (bold, lists, code); avoid tables. " +
             "Each prompt contains a crayon_drawing_context snapshot. It is the authoritative sketch and comment context for that prompt, " +
             "superseding annotation context from earlier messages. It lists only the groups the user checked for the agent in Crayon's Layers tab: use only the listed sketches and comments; " +
